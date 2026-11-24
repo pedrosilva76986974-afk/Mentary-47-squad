@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PDFDocument, StandardFonts } from "pdf-lib";
+import { clip, endPath, PDFDocument, popGraphicsState, pushGraphicsState, rectangle, StandardFonts } from "pdf-lib";
 import request from "supertest";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { app } from "../src/app.js";
@@ -123,6 +123,36 @@ test("upload links each embedded illustration to its question across two columns
     assert.ok(Math.abs(region.y - 90 / 500) < 0.001);
     assert.ok(Math.abs(region.width - 130 / 600) < 0.001);
     assert.ok(Math.abs(region.height - 95 / 500) < 0.001);
+  }
+});
+
+test("upload links clipped vector drawings below standalone question headings", async () => {
+  const pdf = await PDFDocument.create();
+  const page = pdf.addPage([600, 500]);
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  for (const [index, x] of [36, 330].entries()) {
+    page.drawText(`QUESTÃO 0${index + 1}`, { x, y: 450, size: 11, font });
+    page.drawText("Observe o triângulo abaixo e indique o valor.", { x, y: 430, size: 11, font });
+    page.pushOperators(pushGraphicsState(), rectangle(x + 24, 325, 120, 80), clip(), endPath());
+    page.drawLine({ start: { x: x + 36, y: 390 }, end: { x: x + 120, y: 337 }, thickness: 2 });
+    page.drawLine({ start: { x: x + 36, y: 390 }, end: { x: x + 36, y: 337 }, thickness: 2 });
+    page.drawLine({ start: { x: x + 36, y: 337 }, end: { x: x + 120, y: 337 }, thickness: 2 });
+    page.pushOperators(popGraphicsState());
+    page.drawText("A) 10\nB) 20\nC) 30", { x, y: 300, size: 11, lineHeight: 20, font });
+  }
+  const response = await request(app).post("/documents")
+    .attach("document", Buffer.from(await pdf.save()), { filename: "triangulos.pdf", contentType: "application/pdf" });
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  assert.deepEqual(response.body.questions.map((question: { number: number }) => question.number), [1, 2]);
+  for (const [index, x] of [60, 354].entries()) {
+    const [reference] = response.body.questions[index].visualReferences;
+    assert.equal(response.body.questions[index].visualReferences.length, 1);
+    assert.equal(reference.kind, "graphic");
+    assert.equal(reference.association, "automatic");
+    assert.ok(Math.abs(reference.region.x - x / 600) < .001);
+    assert.ok(Math.abs(reference.region.y - .19) < .001);
+    assert.ok(Math.abs(reference.region.width - .2) < .001);
+    assert.ok(Math.abs(reference.region.height - .16) < .001);
   }
 });
 
