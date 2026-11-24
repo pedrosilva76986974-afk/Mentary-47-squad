@@ -7,7 +7,7 @@ import { classificationProgress, CLASSIFICATION_VERSION } from "../utils/classif
 import type { Question, ReviewUpdate, UploadResult, Feedback, PedagogicalJob } from "../types/review.js";
 import { clearSavedDraft, createQuestionDraft, draftStorageKey, serializeReviewDraft, parseReviewDraft, rebaseDraftAfterStructure, recoverableDrafts, type SavedReviewDraft } from "../utils/review-draft.js";
 import { PedagogyFields } from "../components/PedagogyFields.js";
-import { SiteHeader } from "../components/SiteHeader.js";
+import { BrandIcon } from "../components/BrandIcon.js";
 import { VisualSourceEditor } from "../components/VisualSourceEditor.js";
 import { QuestionIllustrations } from "../components/QuestionIllustrations.js";
 import { questionIllustrations } from "../utils/question-illustrations.js";
@@ -78,17 +78,38 @@ function identifierLabel(method: NonNullable<UploadResult["identification"]>["me
 
 function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id: string | undefined) => void }) {
   const fileInput = useRef<HTMLInputElement>(null);
+  const submitButton = useRef<HTMLButtonElement>(null);
+  const uploadHeading = useRef<HTMLHeadingElement>(null);
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
+  const newDocumentButton = useRef<HTMLButtonElement>(null);
+  const nextFocus = useRef<"upload" | "review" | null>(null);
+  const initialReviewId = useRef(new URLSearchParams(window.location.search).get("review"));
   const uploadCancellation = useRef<AbortController | null>(null);
   useEffect(() => () => uploadCancellation.current?.abort(), []);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [validatingFile, setValidatingFile] = useState(false);
+  const [fileError, setFileError] = useState("");
+  const [uploadFeedback, setUploadFeedback] = useState<Feedback | null>(null);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [questionFeedback, setQuestionFeedback] = useState<{ id: string; feedback: Feedback } | null>(null);
   const [result, setResult] = useState<UploadResult | null>(null);
+  const [reviewLoading, setReviewLoading] = useState(Boolean(initialReviewId.current));
+  const [reviewLoadError, setReviewLoadError] = useState("");
+  const [reviewAttempt, setReviewAttempt] = useState(0);
   useEffect(() => {
     if (result?.origin.id) onReviewChange(result.origin.id);
   }, [result?.origin.id, onReviewChange]);
   useEffect(() => {
     if (active) document.title = result ? "Revisar questões | Mentary" : "Envio de documento | Mentary";
-  }, [active, result?.origin.id]);
+  }, [active, result]);
+  useEffect(() => {
+    if (!nextFocus.current) return;
+    if (active) {
+      const heading = nextFocus.current === "review" ? reviewHeading : uploadHeading;
+      heading.current?.focus();
+    }
+    nextFocus.current = null;
+  }, [active, result]);
   const [selectedQuestionId, setSelectedQuestionId] = useState<string>();
   const questions = result?.questions;
   const selectedQuestion = Math.max(0, questions?.findIndex(question => question.id === selectedQuestionId) ?? 0);
@@ -110,10 +131,10 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
     const id = questions?.[index]?.id;
     if (id && id !== visibleQuestionId) {
       setSelectedQuestionId(id);
-      setFeedback(null);
+      setQuestionFeedback(null);
     }
   }
-  function openStructureQuestion(index: number) {
+  function openReviewQuestion(index: number) {
     if (index === selectedQuestion) {
       questionPanel.current?.focus();
       return;
@@ -124,7 +145,22 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
   const [showImages, setShowImages] = useState(false);
   useEffect(() => setShowImages(false), [result?.origin.id]);
   const [showUpload, setShowUpload] = useState(false);
+  const uploadToggled = useRef(false);
+  useEffect(() => {
+    if (!uploadToggled.current) return;
+    if (active) {
+      if (showUpload) fileInput.current?.focus();
+      else newDocumentButton.current?.focus();
+    }
+    uploadToggled.current = false;
+  }, [active, showUpload]);
   const [busy, setBusy] = useState(false);
+  const uploadCancelled = useRef(false);
+  useEffect(() => {
+    if (busy || !uploadCancelled.current) return;
+    uploadCancelled.current = false;
+    if (active) submitButton.current?.focus();
+  }, [active, busy]);
   const [showProcessingHint, setShowProcessingHint] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [conflict, setConflict] = useState<Question|null>(null);
@@ -161,7 +197,8 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
   const [deleting,setDeleting]=useState(false);
   const [deletionError,setDeletionError]=useState("");
   const [removedExtraction,setRemovedExtraction]=useState<{id:string;fileName:string}|null>(null);
-  const [savingQuestion, setSavingQuestion] = useState<string | null>(null);
+  const [saving, setSaving] = useState<{ questionId: string; label: string } | null>(null);
+  const savingQuestion = saving?.questionId;
   const { structure, structureDisconnected } = useQuestionStructure(result?.origin.id, result?.structureProgress);
   const structuring = isStructuring(structure);
   const waitingForStructure = structuring || structure === undefined;
@@ -300,48 +337,49 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
   }, [result?.origin.id, analysisAttempt, waitingForStructure, hasQuestionsToClassify]);
 
   useEffect(() => {
-    const reviewId = new URLSearchParams(window.location.search).get("review");
+    const reviewId = initialReviewId.current;
     if (!reviewId) return;
-    let cancelled = false;
-    void fetch(`/documents/${encodeURIComponent(reviewId)}/review`)
+    const controller = new AbortController();
+    setReviewLoading(true);
+    setReviewLoadError("");
+    void fetch(`/documents/${encodeURIComponent(reviewId)}/review`, { signal: controller.signal })
       .then(async (response) => {
         const payload = await readApiResponse<UploadResult & { sourceText?: string }>(response);
 
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
+          if (reviewAttempt > 0) nextFocus.current = "review";
           setResult({
             ...payload,
             questionCount: payload.questions.length,
-            text: payload.sourceText ?? "",
+            text: payload.sourceText ?? payload.text ?? "",
             reviewUrl: `/documents/${encodeURIComponent(reviewId)}/review`,
-
           });
           setFeedback(null);
         }
       })
       .catch((error: unknown) => {
-        if (!cancelled) setFeedback({ message: errorMessage(error), kind: "error" });
+        if (!controller.signal.aborted) setReviewLoadError(errorMessage(error));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setReviewLoading(false);
       });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    return () => controller.abort();
+  }, [reviewAttempt]);
 
   async function chooseFile(file: File | undefined): Promise<void> {
-    onReviewChange(undefined);
-    setFeedback(null);
-    setResult(null);
-    if (!file) {
-      setSelectedFile(null);
-      return;
-    }
-
+    if (!file || busy || validatingFile || reviewLoading) return;
+    setValidatingFile(true);
+    setSelectedFile(null);
+    setFileError("");
+    setUploadFeedback(null);
     try {
       await validateFile(file);
       setSelectedFile(file);
     } catch (error) {
-      setSelectedFile(null);
       if (fileInput.current) fileInput.current.value = "";
-      setFeedback({ message: errorMessage(error), kind: "error" });
+      setFileError(errorMessage(error));
+    } finally {
+      setValidatingFile(false);
     }
   }
 
@@ -355,14 +393,24 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
     void chooseFile(event.dataTransfer.files[0]);
   }
 
+  function removeSelectedFile() {
+    if (fileInput.current) fileInput.current.value = "";
+    setSelectedFile(null);
+    setUploadFeedback(null);
+    fileInput.current?.focus();
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
-    if (!selectedFile || busy) return;
+    if (!selectedFile || busy || savingQuestion || deleting || reviewLoading) return;
+    if (result && Object.keys(questionDrafts).length && !window.confirm(
+      "Há alterações não salvas na revisão atual. Se a extração for concluída, o novo documento será aberto. Continuar?",
+    )) return;
 
     setBusy(true);
     setShowProcessingHint(false);
-    setFeedback(null);
-    setResult(null);
+    setUploadFeedback(null);
+    setReviewLoadError("");
     const processingHintTimer = window.setTimeout(() => setShowProcessingHint(true), 5000);
     const cancellation = new AbortController();
     uploadCancellation.current = cancellation;
@@ -377,7 +425,11 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
       const payload = await readApiResponse<UploadResult>(response);
 
       cancellation.signal.throwIfAborted();
+      nextFocus.current = "review";
       setResult(payload);
+      setShowUpload(false);
+      setQuestionFeedback(null);
+      setRemovedExtraction(null);
       setFeedback({
         message: `${payload.message} Origem registrada: ${payload.origin.fileName}.`,
         kind: payload.questionCount > 0 ? "success" : "warning",
@@ -385,7 +437,7 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
       setSelectedFile(null);
       if (fileInput.current) fileInput.current.value = "";
     } catch (error) {
-      setFeedback({
+      setUploadFeedback({
         message: cancellation.signal.aborted ? "Envio e processamento cancelados." : errorMessage(error),
         kind: cancellation.signal.aborted ? "warning" : "error",
       });
@@ -402,9 +454,13 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
   }
 
   async function saveQuestion(question: Question, status?: Question["status"]): Promise<void> {
-    if (!result || savingQuestion || deleting) return;
+    if (!result || savingQuestion || deleting || busy) return;
     const draft = questionDraft(question);
-    setSavingQuestion(question.id);
+    setQuestionFeedback(null);
+    setSaving({
+      questionId: question.id,
+      label: status === "approved" ? "Publicando questão…" : status === "rejected" ? "Rejeitando questão…" : "Salvando alterações…",
+    });
     try {
       const response = await fetch(`${result.reviewUrl}/questions/${encodeURIComponent(question.id)}`, {
         method: "PATCH",
@@ -456,255 +512,305 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
         const revision = payload.questions?.find(item => item.id === question.id)?.revision;
         return remaining[question.id] && revision ? { ...remaining, [question.id]: { ...remaining[question.id]!, expectedRevision: revision } } : remaining;
       });
-      setFeedback({
-        message:
-          status === "approved"
-            ? payload.publishedQuestionIds?.includes(question.id)
-              ? "Questão aprovada e publicada no banco."
-              : "Questão aprovada e salva."
-            : status === "rejected"
-              ? "Questão rejeitada e salva."
-              : status === "pending_review"
-                ? "Questão mantida em revisão."
-                : "Alterações da questão salvas.",
-        kind: "success",
+      setQuestionFeedback({
+        id: question.id,
+        feedback: {
+          message:
+            status === "approved"
+              ? payload.publishedQuestionIds?.includes(question.id)
+                ? "Questão aprovada e publicada no banco."
+                : "Questão aprovada e salva."
+              : status === "rejected"
+                ? "Questão rejeitada e salva."
+                : status === "pending_review"
+                  ? "Questão mantida em revisão."
+                  : "Alterações da questão salvas.",
+          kind: "success",
+        },
       });
     } catch (error) {
-      setFeedback({ message: errorMessage(error), kind: "error" });
+      setQuestionFeedback({ id: question.id, feedback: { message: errorMessage(error), kind: "error" } });
     } finally {
-      setSavingQuestion(null);
+      setSaving(null);
     }
   }
 
   const progress = classificationProgress(classification, result?.questions.length ?? 0);
 
   async function deleteExtraction() {
-    if(!result?.origin.id||deleting||savingQuestion)return;
-    setDeleting(true);setDeletionError("");
-    try{const id=result.origin.id;const response=await fetch('/documents/'+encodeURIComponent(id),{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({expectedRevisions:result.questions.map(({id,revision})=>({id,revision}))})});await readApiResponse(response);
-      setRemovedExtraction({id,fileName:result.origin.fileName});setConfirmDelete(false);setResult(null);setQuestionDrafts({});setSelectedFile(null);setClassification(null);setShowUpload(false);onReviewChange(undefined);notifyQuestionBankChanged();
-      try{localStorage.removeItem(draftStorageKey(id));}catch{}
-      setFeedback({kind:'success',message:'Extração excluída. Questões publicadas foram preservadas.'});
-    }catch(error){setDeletionError(errorMessage(error));}finally{setDeleting(false);}
-  }
-  async function undoDeletion() {
-    if(!removedExtraction||deleting)return;
+    if (!result?.origin.id || deleting || savingQuestion || busy) return;
+    const { id, fileName } = result.origin;
     setDeleting(true);
-    try{const id=removedExtraction.id;await fetch('/documents/'+encodeURIComponent(id)+'/restore',{method:'POST'}).then(response=>readApiResponse(response));const payload=await fetch('/documents/'+encodeURIComponent(id)+'/review').then(response=>readApiResponse<UploadResult & {sourceText?:string}>(response));setResult({...payload,text:payload.sourceText??payload.text,questionCount:payload.questions.length,reviewUrl:'/documents/'+encodeURIComponent(id)+'/review'});setRemovedExtraction(null);setFeedback({kind:'success',message:'Extração restaurada.'});notifyQuestionBankChanged();}
-    catch(error){setFeedback({kind:'error',message:errorMessage(error)});}finally{setDeleting(false);}
+    setDeletionError("");
+    try {
+      const response = await fetch(`/documents/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ expectedRevisions: result.questions.map(({ id, revision }) => ({ id, revision })) }),
+      });
+      await readApiResponse(response);
+      nextFocus.current = "upload";
+      setRemovedExtraction({ id, fileName });
+      setConfirmDelete(false);
+      setResult(null);
+      setQuestionDrafts({});
+      setSelectedFile(null);
+      setClassification(null);
+      setShowUpload(false);
+      onReviewChange(undefined);
+      notifyQuestionBankChanged();
+      try { localStorage.removeItem(draftStorageKey(id)); } catch {}
+      setFeedback(null);
+      setUploadFeedback(null);
+      setFileError("");
+    } catch (error) {
+      setDeletionError(errorMessage(error));
+    } finally {
+      setDeleting(false);
+    }
   }
+
+  async function undoDeletion() {
+    if (!removedExtraction || deleting || busy) return;
+    setDeleting(true);
+    setFeedback(null);
+    const documentUrl = `/documents/${encodeURIComponent(removedExtraction.id)}`;
+    const reviewUrl = `${documentUrl}/review`;
+    try {
+      await fetch(`${documentUrl}/restore`, { method: "POST" }).then(readApiResponse);
+      const response = await fetch(reviewUrl);
+      const payload = await readApiResponse<UploadResult & { sourceText?: string }>(response);
+      nextFocus.current = "review";
+      setResult({ ...payload, text: payload.sourceText ?? payload.text, questionCount: payload.questions.length, reviewUrl });
+      setRemovedExtraction(null);
+      setFeedback({ kind: "success", message: "Extração restaurada." });
+      notifyQuestionBankChanged();
+    } catch (error) {
+      setFeedback({ kind: "error", message: errorMessage(error) });
+    } finally {
+      setDeleting(false);
+    }
+  }
+  const draftRecovery = result && (
+    <details className="draft-recovery" open={savedDraft ? true : undefined}>
+      <summary>{savedDraft ? "Rascunho disponível para recuperar" : "Rascunho da revisão"}</summary>
+      <label><input type="checkbox" checked={keepDrafts} onChange={event => {
+        setKeepDrafts(event.currentTarget.checked);
+        if (!event.currentTarget.checked && result.origin.id) {
+          try { localStorage.removeItem(draftStorageKey(result.origin.id)); setSavedDraft(null); }
+          catch { setDraftWarning("Não foi possível remover o rascunho local."); }
+        }
+      }} /> Guardar rascunhos neste navegador por até 7 dias</label>
+      <p>Use em um dispositivo pessoal. A aprovação só acontece ao salvar no servidor.</p>
+      {savedDraft && <div role="status">
+        <p>Existe um rascunho recuperável. Apenas questões cuja versão não mudou serão restauradas.</p>
+        <button type="button" disabled={!Object.keys(recoverableDrafts(savedDraft, result.questions)).length} onClick={() => {
+          setQuestionDrafts(recoverableDrafts(savedDraft, result.questions)); setKeepDrafts(true); setSavedDraft(null);
+        }}>Recuperar rascunho compatível</button>
+        <button type="button" onClick={() => {
+          const url = URL.createObjectURL(new Blob([JSON.stringify(savedDraft, null, 2)], { type: "application/json" }));
+          const link = document.createElement("a"); link.href = url; link.download = "rascunho-revisao.json"; link.click(); URL.revokeObjectURL(url);
+        }}>Baixar rascunho para conciliar</button>
+        <button type="button" onClick={() => {
+          try { localStorage.removeItem(draftStorageKey(savedDraft.documentId)); setSavedDraft(null); }
+          catch { setDraftWarning("Não foi possível descartar o rascunho."); }
+        }}>Descartar rascunho</button>
+      </div>}
+      {draftWarning && <p role="alert">{draftWarning}</p>}
+    </details>
+  );
+  const uploadCard = (
+    <section className="upload-card" id="upload-form-panel" aria-labelledby="upload-title" hidden={Boolean(result) && !showUpload}>
+      <div className="card-heading">
+        <BrandIcon name="upload" />
+        <h2 id="upload-title">Enviar documento</h2>
+      </div>
+      {reviewLoading && <p className="processing-hint" role="status">Abrindo a revisão salva…</p>}
+      {reviewLoadError && (
+        <div className="feedback error">
+          <p role="alert">{reviewLoadError}</p>
+          <button className="upload-text-button" type="button" onClick={() => setReviewAttempt((attempt) => attempt + 1)}>
+            Tentar abrir a revisão novamente
+          </button>
+        </div>
+      )}
+      {result && Object.keys(questionDrafts).length > 0 && (
+        <p className="card-intro">Salve as alterações da revisão atual antes de trocar de documento.</p>
+      )}
+      <form onSubmit={handleSubmit}>
+        <label
+          className={`drop-area${dragging ? " is-dragging" : ""}${fileError ? " has-file-error" : ""}`}
+          htmlFor="document-file"
+          onDragOver={(event) => {
+            event.preventDefault();
+            if (!busy && !validatingFile && !reviewLoading) setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={handleDrop}
+        >
+          <span className="drop-title" id="file-label">
+            {validatingFile ? "Verificando arquivo…" : selectedFile ? "Trocar arquivo" : "Selecionar arquivo"}
+          </span>
+          <span className="drop-subtitle">Você também pode arrastar o arquivo para cá.</span>
+          <span className="drop-requirements" id="file-requirements">PDF, PNG, JPG ou JPEG · até 20 MB</span>
+          <input
+            ref={fileInput}
+            id="document-file"
+            name="document"
+            type="file"
+            accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
+            aria-labelledby="file-label"
+            aria-describedby={fileError ? "file-requirements file-error" : "file-requirements"}
+            aria-invalid={fileError ? true : undefined}
+            disabled={busy || validatingFile || reviewLoading}
+            onChange={handleFileChange}
+          />
+        </label>
+        {fileError && <p id="file-error" className="feedback error" role="alert">{fileError}</p>}
+        {selectedFile && (
+          <div className="file-details">
+            <div role="status"><strong>{selectedFile.name}</strong><span>{(selectedFile.size / (1024 * 1024)).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} MB</span></div>
+            <button className="upload-text-button" type="button" disabled={busy} onClick={removeSelectedFile}>Remover arquivo</button>
+          </div>
+        )}
+        <button ref={submitButton} className="submit-button" type="submit" disabled={!selectedFile || busy || !!savingQuestion || deleting || reviewLoading}>
+          {busy ? "Extraindo questões…" : "Extrair questões"}
+          {!busy && <span aria-hidden="true">→</span>}
+        </button>
+        {busy && (
+          <button
+            className="cancel-upload-button"
+            type="button"
+            onClick={() => {
+              uploadCancelled.current = true;
+              uploadCancellation.current?.abort();
+            }}
+          >
+            Cancelar extração
+          </button>
+        )}
+        <div role="status" className="upload-progress">
+          {busy && <>
+            <progress aria-label="Extração em andamento" />
+            <p className="processing-hint">{showProcessingHint ? "Ainda estamos lendo o documento. Arquivos escaneados podem levar mais tempo." : "Lendo o documento para encontrar as questões."}</p>
+          </>}
+        </div>
+        {uploadFeedback && (
+          <p className={`feedback ${uploadFeedback.kind}`} role={uploadFeedback.kind === "error" ? "alert" : "status"}>{uploadFeedback.message}</p>
+        )}
+      </form>
+    </section>
+  );
   return (
     <div className="page-shell">
-      <SiteHeader />
-      {!result && removedExtraction && <section className="extraction-undo" role="status"><div><strong>Extração excluída</strong><p>{removedExtraction.fileName} · As questões publicadas continuam no banco.</p></div><button type="button" disabled={deleting} onClick={()=>void undoDeletion()}>{deleting?"Restaurando…":"Desfazer exclusão"}</button></section>}
-      {result && confirmDelete && <DeleteExtractionDialog fileName={result.origin.fileName} busy={deleting} error={deletionError} onCancel={()=>setConfirmDelete(false)} onConfirm={()=>void deleteExtraction()}/>}
-      {result && <section className="draft-recovery" aria-label="Rascunhos da revisão">
-        <label><input type="checkbox" checked={keepDrafts} onChange={event => {
-          setKeepDrafts(event.currentTarget.checked);
-          if (!event.currentTarget.checked && result.origin.id) {
-            try { localStorage.removeItem(draftStorageKey(result.origin.id)); setSavedDraft(null); }
-            catch { setDraftWarning("Não foi possível remover o rascunho local."); }
-          }
-        }} /> Guardar rascunhos neste navegador por até 7 dias</label>
-        <p>Use em um dispositivo pessoal. A aprovação só acontece ao salvar no servidor.</p>
-        {savedDraft && <div role="status">
-          <p>Existe um rascunho recuperável. Apenas questões cuja versão não mudou serão restauradas.</p>
-          <button type="button" disabled={!Object.keys(recoverableDrafts(savedDraft, result.questions)).length} onClick={() => {
-            setQuestionDrafts(recoverableDrafts(savedDraft, result.questions)); setKeepDrafts(true); setSavedDraft(null);
-          }}>Recuperar rascunho compatível</button>
-          <button type="button" onClick={() => {
-            const url = URL.createObjectURL(new Blob([JSON.stringify(savedDraft, null, 2)], { type: "application/json" }));
-            const link = document.createElement("a"); link.href = url; link.download = "rascunho-revisao.json"; link.click(); URL.revokeObjectURL(url);
-          }}>Baixar rascunho para conciliar</button>
-          <button type="button" onClick={() => {
-            try { localStorage.removeItem(draftStorageKey(savedDraft.documentId)); setSavedDraft(null); }
-            catch { setDraftWarning("Não foi possível descartar o rascunho."); }
-          }}>Descartar rascunho</button>
-        </div>}
-        {draftWarning && <p role="alert">{draftWarning}</p>}
-      </section>}
+      <main id={active ? "main-content" : undefined} tabIndex={-1} aria-labelledby={result ? "review-title" : "page-title"} className={`hero-layout${result ? " has-review" : ""}`}>
+        {!result && removedExtraction && (
+          <section className="extraction-undo upload-notice">
+            <div role="status"><strong>Extração excluída</strong><p>{removedExtraction.fileName} · As questões publicadas continuam no banco.</p></div>
+            <button type="button" disabled={deleting || busy} onClick={() => void undoDeletion()}>{deleting ? "Restaurando…" : "Desfazer exclusão"}</button>
+            {feedback?.kind === "error" && <p className="feedback error" role="alert">{feedback.message}</p>}
+          </section>
+        )}
+        {result && confirmDelete && <DeleteExtractionDialog fileName={result.origin.fileName} busy={deleting} error={deletionError} onCancel={()=>setConfirmDelete(false)} onConfirm={()=>void deleteExtraction()}/>}
 
-      <main className={`hero-layout${result ? " has-review" : ""}`}>
-        <section className="hero-copy" aria-labelledby="page-title">
-          <div className="eyebrow">
-            <span aria-hidden="true" /> INOVAÇÃO EDUCACIONAL
-          </div>
-          <h1 id="page-title">
-            Seus materiais,
-            <br />
-            prontos para <span>inovar.</span>
-          </h1>
-          <p className="intro">
-            Envie provas e atividades para transformar conteúdo educacional em novas possibilidades de
-            aprendizagem.
-          </p>
-          <div className="capabilities" aria-label="Recursos de extração">
-            <span>
-              <b aria-hidden="true">✓</b> Extração de texto
-            </span>
-            <span>
-              <b aria-hidden="true">✓</b> OCR em português
-            </span>
-          </div>
-          <div className="formats-note">
-            PDF · PNG · JPG <i aria-hidden="true" /> Arquivos de até 20 MB
-          </div>
-        </section>
-
-        <section
-          className="upload-card"
-          aria-labelledby="upload-title"
-          hidden={Boolean(result) && !showUpload}
-        >
-          <div className="card-heading">
-            <div className="card-icon" aria-hidden="true">
-              <span>↑</span>
-            </div>
-            <div>
-              <p className="card-kicker">NOVO MATERIAL</p>
-              <h2 id="upload-title">Enviar documento</h2>
-            </div>
-          </div>
-          <p className="card-intro">Selecione uma prova ou atividade para começar.</p>
-
-          <form onSubmit={handleSubmit}>
-            <label
-              className={`drop-area${dragging ? " is-dragging" : ""}`}
-              htmlFor="document-file"
-              onDragOver={(event) => {
-                event.preventDefault();
-                setDragging(true);
-              }}
-              onDragLeave={() => setDragging(false)}
-              onDrop={handleDrop}
-            >
-              <span className="file-icon" aria-hidden="true">
-                ↑
-              </span>
-              <span className="drop-title">
-                {selectedFile ? "Arquivo selecionado" : "Escolha um arquivo"}
-              </span>
-              <span className="drop-subtitle">ou clique aqui para procurar no dispositivo</span>
-              <input
-                ref={fileInput}
-                id="document-file"
-                name="document"
-                type="file"
-                accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
-                onChange={handleFileChange}
-              />
-            </label>
-
-            {selectedFile && (
-              <div className="file-details" role="status">
-                {selectedFile.name} · {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB
-              </div>
-            )}
-            <button className="submit-button" type="submit" disabled={!selectedFile || busy}>
-              {busy ? "Enviando e processando…" : "Enviar material"}
-              {!busy && <span aria-hidden="true">→</span>}
-            </button>
-            {busy && (
-              <button
-                className="cancel-upload-button"
-                type="button"
-                onClick={() => uploadCancellation.current?.abort()}
-              >
-                Cancelar envio e processamento
-              </button>
-            )}
-            {busy && showProcessingHint && (
-              <p className="processing-hint" role="status" aria-live="polite">
-                Ainda estamos lendo o documento. Arquivos escaneados podem demorar mais. Você pode cancelar o
-                processamento a qualquer momento.
-              </p>
-            )}
-          </form>
-
-          {!result && feedback && (
-            <div className={`feedback ${feedback.kind}`} role="status" aria-live="polite">
-              {feedback.message}
-            </div>
-          )}
-          <p className="privacy-note">
-            <span aria-hidden="true">◆</span> O documento é validado antes de ser processado.
-          </p>
-        </section>
+        {!result && <>
+          <section className="hero-copy" aria-labelledby="page-title">
+            <h1 id="page-title" ref={uploadHeading} tabIndex={-1}>Extrair questões de <span>provas e atividades</span></h1>
+            <p className="intro">Envie um PDF ou uma imagem para localizar enunciados, alternativas e ilustrações no material.</p>
+          </section>
+          {uploadCard}
+          <section className="upload-guide" aria-labelledby="upload-guide-title">
+            <h2 id="upload-guide-title">Depois da extração</h2>
+            <ol>
+              <li>Confira as questões e ajuste o conteúdo ou o gabarito.</li>
+              <li>Publique as questões aprovadas no banco.</li>
+            </ol>
+          </section>
+        </>}
 
         {result && (
           <section className="review-panel" aria-labelledby="review-title">
             <div className="review-heading">
-              <div>
-                <p className="card-kicker">ETAPA DE REVISÃO</p>
-                <h1 id="review-title">Revisar questões</h1>
-                <p className="document-name">{result.origin.fileName}</p>
-                <div className="review-progress">
-                  <span>{result.questions.filter((q) => q.status === "approved").length} aprovadas</span>
-                  <span>
-                    {result.questions.filter((q) => q.status === "pending_review").length} em revisão
-                  </span>
-                  <span>{result.questions.filter((q) => q.status === "rejected").length} rejeitadas</span>
+              <div className="review-title-row">
+                <div>
+                  <h1 id="review-title" ref={reviewHeading} tabIndex={-1}>Revisar questões</h1>
+                  <p className="document-name">{result.origin.fileName}</p>
                 </div>
-                <button
-                  className="new-document-button"
-                  type="button"
-                  onClick={() => setShowUpload((v) => !v)}
-                >
-                  {showUpload ? "Fechar envio" : "Enviar outro documento"}
-                </button>
-                <button type="button" className="extraction-delete-button" disabled={busy||!!savingQuestion||deleting} onClick={()=>{setDeletionError("");setConfirmDelete(true);}}>Excluir extração</button>
-                <p className="review-summary">
-                  {result.questionCount === 0
-                    ? structuring
-                      ? "Texto extraído. O Ollama está conferindo as páginas indicadas."
-                      : "O texto foi extraído, mas não encontramos enunciados com segurança suficiente."
-                    : `${result.questionCount} questão(ões) encontradas · ${result.pages} página(s) · extração por ${extractionMethodLabel(result.method)}`}
-                </p>
-                {(structure || structureDisconnected) && (
-                  <div className="structure-progress" role="status">
-                    {structureDisconnected ? (
-                      <p>Reconectando para acompanhar a organização. A revisão continua disponível.</p>
-                    ) : structure && (
-                      <>
-                        <p>
-                          <strong>{structuring ? "Organizando questões com Ollama" : "Organização das questões"}</strong>
-                          {" · "}{structure.processed} de {structure.total} análises
-                          {" · "}{structure.applied} ajustadas
-                        </p>
-                        {structuring && (
-                          <progress aria-label="Análises de organização concluídas" max={Math.max(1, structure.total)} value={structure.processed} />
-                        )}
-                        {structure.reason && <p>{structure.reason}</p>}
-                      </>
-                    )}
-                  </div>
-                )}
-                <StructureOutcomes outcomes={outcomes} questions={result.questions} documentId={result.origin.id} onSelect={openStructureQuestion} />
-                {result.identification && (
-                  <details
-                    className={`identification-diagnostic ${result.identification.method === "rules" ? "is-fallback" : ""}`}
+                <div className="review-header-actions">
+                  <button
+                    className="new-document-button"
+                    ref={newDocumentButton}
+                    type="button"
+                    aria-expanded={showUpload}
+                    aria-controls="upload-form-panel"
+                    disabled={busy || deleting}
+                    onClick={() => { uploadToggled.current = true; setShowUpload((value) => !value); }}
                   >
-                    <summary>Detalhes do processamento</summary>
-                    <strong>{identifierLabel(result.identification.method)}</strong>
-                    {result.identification.model && <span>Modelo: {result.identification.model}</span>}
-                    <span>
-                      Extração PDF/OCR: {durationLabel(result.identification.extractionDurationMs ?? 0)}
-                      {result.identification.ollama
-                        ? ` · Ollama: ${durationLabel(result.identification.ollama.durationMs)}${result.identification.ollama.loadDurationMs !== undefined ? ` (carregamento ${durationLabel(result.identification.ollama.loadDurationMs)})` : ""}`
-                        : ` · Identificação: ${durationLabel(result.identification.durationMs)}`}
-                    </span>
-                    {result.identification.ollama?.promptTokens !== undefined && (
-                      <span>
-                        Tokens de entrada: {result.identification.ollama.promptTokens} · Resposta:{" "}
-                        {result.identification.ollama.outputTokens ?? 0} tokens
-                      </span>
-                    )}
-                    {result.identification.reason && <span>{result.identification.reason}</span>}
-                  </details>
-                )}
+                    {showUpload ? "Fechar envio" : "Enviar outro documento"}
+                  </button>
+                  <button type="button" className="extraction-delete-button" disabled={busy || !!savingQuestion || deleting} onClick={() => { setDeletionError(""); setConfirmDelete(true); }}>Excluir extração</button>
+                </div>
               </div>
+              <div className="review-progress">
+                <span>{result.questions.filter((q) => q.status === "approved").length} aprovadas</span>
+                <span>
+                  {result.questions.filter((q) => q.status === "pending_review").length} em revisão
+                </span>
+                <span>{result.questions.filter((q) => q.status === "rejected").length} rejeitadas</span>
+              </div>
+              <p className="review-summary">
+                {result.questionCount === 0
+                  ? structuring
+                    ? "Texto extraído. O Ollama está conferindo as páginas indicadas."
+                    : "O texto foi extraído, mas não encontramos enunciados com segurança suficiente."
+                  : `${result.questionCount} ${result.questionCount === 1 ? "questão encontrada" : "questões encontradas"} · ${result.pages} ${result.pages === 1 ? "página" : "páginas"} · extração por ${extractionMethodLabel(result.method)}`}
+              </p>
+              {(structure || structureDisconnected) && (
+                <div className="structure-progress" role="status">
+                  {structureDisconnected ? (
+                    <p>Reconectando para acompanhar a organização. A revisão continua disponível.</p>
+                  ) : structure && (
+                    <>
+                      <p>
+                        <strong>{structuring ? "Organizando questões com Ollama" : "Organização das questões"}</strong>
+                        {" · "}{structure.processed} de {structure.total} análises
+                        {" · "}{structure.applied} ajustadas
+                      </p>
+                      {structuring && (
+                        <progress aria-label="Análises de organização concluídas" max={Math.max(1, structure.total)} value={structure.processed} />
+                      )}
+                      {structure.reason && <p>{structure.reason}</p>}
+                    </>
+                  )}
+                </div>
+              )}
+              <StructureOutcomes outcomes={outcomes} questions={result.questions} documentId={result.origin.id} onSelect={openReviewQuestion} />
+              {result.identification && (
+                <details
+                  className={`identification-diagnostic ${result.identification.method === "rules" ? "is-fallback" : ""}`}
+                >
+                  <summary>Detalhes do processamento</summary>
+                  <strong>{identifierLabel(result.identification.method)}</strong>
+                  {result.identification.model && <span>Modelo: {result.identification.model}</span>}
+                  <span>
+                    Extração PDF/OCR: {durationLabel(result.identification.extractionDurationMs ?? 0)}
+                    {result.identification.ollama
+                      ? ` · Ollama: ${durationLabel(result.identification.ollama.durationMs)}${result.identification.ollama.loadDurationMs !== undefined ? ` (carregamento ${durationLabel(result.identification.ollama.loadDurationMs)})` : ""}`
+                      : ` · Identificação: ${durationLabel(result.identification.durationMs)}`}
+                  </span>
+                  {result.identification.ollama?.promptTokens !== undefined && (
+                    <span>
+                      Tokens de entrada: {result.identification.ollama.promptTokens} · Resposta:{" "}
+                      {result.identification.ollama.outputTokens ?? 0} tokens
+                    </span>
+                  )}
+                  {result.identification.reason && <span>{result.identification.reason}</span>}
+                </details>
+              )}
+              {draftRecovery}
             </div>
 
+            {uploadCard}
             {feedback && (
               <div className={`feedback ${feedback.kind}`} role="status">
                 {feedback.message}
@@ -712,15 +818,8 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
             )}
             {result.questions.length > 0 ? (
               <div className="questions-list">
-                <ReviewChecklist questions={result.questions} drafts={questionDrafts} selected={selectedQuestion} onSelect={setSelectedQuestion}/>
+                <ReviewChecklist questions={result.questions} drafts={questionDrafts} selected={selectedQuestion} onSelect={openReviewQuestion}/>
                 <nav className="question-navigation" aria-label="Navegar pelas questões">
-                  <button
-                    type="button"
-                    disabled={selectedQuestion === 0}
-                    onClick={() => setSelectedQuestion(selectedQuestion - 1)}
-                  >
-                    Anterior
-                  </button>
                   <label>
                     Questão
                     <select
@@ -739,7 +838,14 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
                       ))}
                     </select>
                   </label>
-                  <span>
+                  <button
+                    type="button"
+                    disabled={selectedQuestion === 0}
+                    onClick={() => setSelectedQuestion(selectedQuestion - 1)}
+                  >
+                    Anterior
+                  </button>
+                  <span className="question-position" role="status">
                     {selectedQuestion + 1} de {result.questions.length}
                   </span>
                   <button
@@ -759,10 +865,10 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
                         const remote=conflict;
                         setResult(current=>current?{...current,questions:current.questions.map(item=>item.id===remote.id?remote:item)}:current);
                         setQuestionDrafts(current=>{const remaining={...current};if(draft)remaining[remote.id]=draft;else delete remaining[remote.id];return remaining;});
-                        setConflict(null);setFeedback({kind:"warning",message:draft?"Conciliação preparada. Confira os campos e salve novamente.":"Versão salva carregada."});
+                        setConflict(null);setQuestionFeedback({id:question.id,feedback:{kind:"warning",message:draft?"Conciliação preparada. Confira os campos e salve novamente.":"Versão salva carregada."}});
                       }}/>}
                       <div className="question-meta">
-                        <span className="question-label" id="selected-review-question">Questão {question.number ?? index + 1}</span>
+                        <h2 className="question-label" id="selected-review-question">Questão {question.number ?? index + 1}</h2>
                         {structuring && structure?.currentQuestionId === question.id && (
                           <span className="classification-state" role="status">Organizando esta questão…</span>
                         )}
@@ -858,7 +964,7 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
                           />
                         </div>
                         <aside className="question-inspector" aria-label="Revisão e classificação">
-                          <h3>03 · Gabarito e revisão</h3>
+                          <h3>Gabarito e revisão</h3>
 
                           {question.responseType === "multiple_choice" && (
                             <label className="question-edit-field">
@@ -891,7 +997,7 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
                             </p>
                           )}
                           <details className="question-pedagogy" open>
-                            <summary>04 · Classificação pedagógica</summary>
+                            <summary>Classificação pedagógica</summary>
                             <div className="analysis-toolbar" aria-label="Status da classificação pedagógica">
                               <span className="classification-state">{waitingForStructure ? "Aguardando organização" : progress.label}</span>
                               <div role="status" aria-live="polite">
@@ -997,7 +1103,7 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
                                 : "Esta aprovação antiga tem pendências. Confira enunciado, alternativas, gabarito e responsável antes de salvar."}
                             </p>
                           )}
-                          <span className="question-status">
+                          <span className="question-status" data-status={question.status}>
                             {question.status === "approved"
                               ? "Aprovada"
                               : question.status === "rejected"
@@ -1008,32 +1114,41 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
                             <button
                               type="button"
                               onClick={() => void saveQuestion(question)}
-                              disabled={savingQuestion !== null}
+                              disabled={!!saving || busy}
                             >
-                              {savingQuestion === question.id ? "Salvando…" : "Salvar alterações"}
+                              Salvar alterações
                             </button>
                             <button
                               type="button"
                               onClick={() => void saveQuestion(question, "pending_review")}
-                              disabled={savingQuestion !== null}
+                              disabled={!!saving || busy}
                             >
                               Manter em revisão
                             </button>
                             <button
                               type="button"
                               onClick={() => void saveQuestion(question, "approved")}
-                              disabled={savingQuestion !== null}
+                              disabled={!!saving || busy}
                             >
-                              Aprovar
+                              Aprovar e publicar
                             </button>
                             <button
                               type="button"
                               onClick={() => void saveQuestion(question, "rejected")}
-                              disabled={savingQuestion !== null}
+                              disabled={!!saving || busy}
                             >
                               Rejeitar
                             </button>
                           </div>
+                          <div role="status" className="question-action-status">
+                            {saving?.questionId === question.id && <p>{saving.label}</p>}
+                            {questionFeedback?.id === question.id && questionFeedback.feedback.kind !== "error" && (
+                              <p className={`feedback ${questionFeedback.feedback.kind}`}>{questionFeedback.feedback.message}</p>
+                            )}
+                          </div>
+                          {questionFeedback?.id === question.id && questionFeedback.feedback.kind === "error" && (
+                            <p className="feedback error" role="alert">{questionFeedback.feedback.message}</p>
+                          )}
                         </aside>
                       </div>
                     </article>
@@ -1063,10 +1178,6 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
         )}
       </main>
 
-      <footer>
-        <span>MENTARY</span>
-        <i aria-hidden="true" /> TECNOLOGIA QUE MOVE A EDUCAÇÃO
-      </footer>
     </div>
   );
 }

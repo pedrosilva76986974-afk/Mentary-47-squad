@@ -1,11 +1,12 @@
 import { Extractions } from "../pages/Extractions.js";
 import type { AssessmentInput } from "../types/assessment.js";
-import { useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { App } from "../pages/App.js";
 import { QuestionBank } from "../pages/QuestionBank.js";
 import { Assessments } from "../pages/Assessments.js";
+import { SiteHeader, type PreviewMode, type WorkspaceView } from "./SiteHeader.js";
 
-function currentView() {
+function currentView(): WorkspaceView {
   const query = new URLSearchParams(window.location.search);
   return query.has("extractions")
     ? "extractions"
@@ -18,10 +19,9 @@ function currentView() {
 
 /** Keep the upload/review mounted while navigating so files, requests and edits survive. */
 export function Workspace() {
-  const [displayMode, setDisplayMode] = useState<"pc" | "mobile">(() =>
-    window.matchMedia("(max-width: 700px)").matches ? "mobile" : "pc",
-  );
+  const [displayMode, setDisplayMode] = useState<PreviewMode>("full");
   const [view, setView] = useState(currentView);
+  const previousView = useRef(view);
   const [draftAssessment, setDraftAssessment] = useState<AssessmentInput | null>(null);
   const [reviewId, setReviewId] = useState<string | undefined>(
     () => new URLSearchParams(window.location.search).get("review") ?? undefined,
@@ -37,6 +37,13 @@ export function Workspace() {
         reviewId ? `/?review=${encodeURIComponent(reviewId)}` : "/",
       );
   }, [view, reviewId]);
+  useEffect(() => {
+    if (view === previousView.current) return;
+    previousView.current = view;
+    window.scrollTo(0, 0);
+    const content = document.getElementById("main-content");
+    if (content && !content.contains(document.activeElement)) content.focus({ preventScroll: true });
+  }, [view]);
   useEffect(() => {
     const update = () => {
       setView(currentView());
@@ -69,68 +76,45 @@ export function Workspace() {
       href === "/" && reviewId ? `/?review=${encodeURIComponent(reviewId)}` : href;
     window.history.pushState(null, "", destination);
     setView(currentView());
-    window.scrollTo(0, 0);
   }
   return (
-    <>
-      <div className="demo-toolbar">
-        <span id="demo-format-label">Demonstração</span>
-        <div className="demo-format-options" role="group" aria-labelledby="demo-format-label">
-          <button
-            type="button"
-            aria-pressed={displayMode === "pc"}
-            onClick={() => setDisplayMode("pc")}
-          >
-            PC
-          </button>
-          <button
-            type="button"
-            aria-pressed={displayMode === "mobile"}
-            onClick={() => setDisplayMode("mobile")}
-          >
-            Celular
-          </button>
+    <div
+      className={`demo-preview${displayMode === "mobile" ? " demo-preview--mobile" : ""}`}
+      onClick={navigate}
+    >
+      <SiteHeader active={view} preview={displayMode} onPreviewChange={setDisplayMode} />
+      <div className="workspace-body">
+        <div className="workspace-view" hidden={view !== "upload"}>
+          <App active={view === "upload"} onReviewChange={setReviewId} />
         </div>
-      </div>
-      <div className="demo-stage">
-        <div
-          className={
-            displayMode === "pc"
-              ? "demo-preview demo-preview--pc"
-              : "demo-preview demo-preview--mobile"
-          }
-          onClick={navigate}
-        >
-          <div className="workspace-view" hidden={view !== "upload"}>
-            <App active={view === "upload"} onReviewChange={setReviewId} />
+        {view === "extractions" && (
+          <div key="extractions" className="workspace-view">
+            <Extractions />
           </div>
-          {view === "extractions" && (
-            <div key="extractions" className="workspace-view">
-              <Extractions />
-            </div>
-          )}
-          {view === "bank" && (
-            <div key="bank" className="workspace-view">
-              <QuestionBank
-                onCreateAssessment={(input) => {
-                  setDraftAssessment(input);
-                  window.history.pushState(null, "", "/?assessments=1");
-                  setView("assessments");
-                  window.scrollTo(0, 0);
-                }}
-              />
-            </div>
-          )}
-          {view === "assessments" && (
-            <div key="assessments" className="workspace-view">
-              <Assessments
-                initialDraft={draftAssessment}
-                onDraftConsumed={() => setDraftAssessment(null)}
-              />
-            </div>
-          )}
-        </div>
+        )}
+        {view === "bank" && (
+          <div key="bank" className="workspace-view">
+            <QuestionBank
+              onCreateAssessment={(input) => {
+                setDraftAssessment(input);
+                window.history.pushState(null, "", "/?assessments=1");
+                setView("assessments");
+              }}
+            />
+          </div>
+        )}
+        {view === "assessments" && (
+          <div key="assessments" className="workspace-view">
+            <Assessments
+              initialDraft={draftAssessment}
+              onDraftConsumed={() => setDraftAssessment(null)}
+            />
+          </div>
+        )}
       </div>
-    </>
+      <footer className="workspace-footer">
+        <a href="https://mentary.com.br/">Site da Mentary <span aria-hidden="true">↗</span></a>
+      </footer>
+    </div>
   );
 }

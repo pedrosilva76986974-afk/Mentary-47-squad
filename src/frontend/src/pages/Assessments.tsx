@@ -1,5 +1,4 @@
-import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
-import { SiteHeader } from "../components/SiteHeader.js";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { readApiResponse } from "../utils/api-response.js";
 import type { AssessmentDetail as Detail, AssessmentPage as Page } from "../types/assessment.js";
 import { AssessmentDashboard, AssessmentComparison } from "../components/AssessmentDashboard.js";
@@ -8,6 +7,8 @@ import { demoAssessments } from "../utils/assessment-demo.js";
 import { AssessmentEditor } from "../components/AssessmentEditor.js";
 import { newAssessmentInput } from "../utils/assessment-input.js";
 import type { AssessmentInput } from "../types/assessment.js";
+
+const emptyFilters = { schoolId: "", classId: "", from: "", to: "" };
 
 export function Assessments({
   initialDraft,
@@ -25,22 +26,46 @@ export function Assessments({
     if (initialDraft) onDraftConsumed();
   }, [initialDraft, onDraftConsumed]);
   const [editing, setEditing] = useState(false);
-  const [filters, setFilters] = useState({ schoolId: "", classId: "", from: "", to: "" });
+  const [filters, setFilters] = useState(emptyFilters);
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
   const [attempt, setAttempt] = useState(0);
+  const [detailAttempt, setDetailAttempt] = useState(0);
   const [data, setData] = useState<Page | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [comparison, setComparison] = useState<Detail[]>([]);
   const [selectedId, setSelectedId] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [listError, setListError] = useState("");
+  const [detailError, setDetailError] = useState("");
+  const [importError, setImportError] = useState("");
+  const [editorError, setEditorError] = useState("");
+  const [periodError, setPeriodError] = useState("");
   const [notice, setNotice] = useState("");
   const [imported, setImported] = useState<unknown>(null);
   const [importName, setImportName] = useState("");
   const [saving, setSaving] = useState(false);
   const [demo, setDemo] = useState(false);
   const [examples] = useState(demoAssessments);
+  const importInput = useRef<HTMLInputElement>(null);
+  const importAttempt = useRef(0);
+  const importDisclosure = useRef<HTMLDetailsElement>(null);
+  const schoolFilterInput = useRef<HTMLInputElement>(null);
+  const newAssessmentButton = useRef<HTMLButtonElement>(null);
+  const resultsHeading = useRef<HTMLHeadingElement>(null);
+  const focusResults = useRef(false);
+  const focusNewAssessment = useRef(false);
+  useEffect(() => {
+    if (editor) return;
+    if (focusNewAssessment.current) {
+      focusNewAssessment.current = false;
+      newAssessmentButton.current?.focus();
+    }
+    if (detail && focusResults.current) {
+      focusResults.current = false;
+      resultsHeading.current?.focus();
+    }
+  }, [detail, editor]);
   useEffect(() => {
     if (demo) {
       setLoading(false);
@@ -48,16 +73,20 @@ export function Assessments({
     }
     const controller = new AbortController();
     setLoading(true);
-    setData(null);
-    setError("");
+    setListError("");
     void fetch(`/assessments?${query}&page=${page}`, { signal: controller.signal })
       .then((response) => readApiResponse<Page>(response))
       .then((result) => {
-        if (!controller.signal.aborted) setData(result);
+        if (controller.signal.aborted) return;
+        const lastPage = Math.max(1, Math.ceil(result.total / result.pageSize));
+        if (page > lastPage) {
+          setPage(lastPage);
+          return;
+        }
+        setData(result);
       })
-      .catch((e) => {
-        if (!controller.signal.aborted)
-          setError(e instanceof Error ? e.message : "Não foi possível consultar as aplicações.");
+      .catch(() => {
+        if (!controller.signal.aborted) setListError("Não foi possível consultar as aplicações.");
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -66,7 +95,8 @@ export function Assessments({
   }, [query, page, attempt, demo]);
   useEffect(() => {
     setDetail(null);
-    setError("");
+    setDetailError("");
+    setEditorError("");
     if (!selectedId) return;
     if (demo) {
       setDetail(examples.find((item) => item.id === selectedId) ?? null);
@@ -80,10 +110,10 @@ export function Assessments({
       })
       .catch((e) => {
         if (!controller.signal.aborted)
-          setError(e instanceof Error ? e.message : "Não foi possível abrir o resultado.");
+          setDetailError(e instanceof Error ? e.message : "Não foi possível abrir o resultado.");
       });
     return () => controller.abort();
-  }, [selectedId, attempt, demo, examples]);
+  }, [selectedId, detailAttempt, demo, examples]);
   const demoQuery = new URLSearchParams(query);
   const filteredExamples = examples.filter(
     (item) =>
@@ -101,51 +131,103 @@ export function Assessments({
       }
     : data;
   function toggleDemo() {
+    importAttempt.current += 1;
+    focusResults.current = false;
     setDemo((current) => !current);
+    setDetail(null);
     setSelectedId(demo ? "" : examples[0]!.id);
     setComparison([]);
     setQuery("");
-    setFilters({ schoolId: "", classId: "", from: "", to: "" });
+    setFilters(emptyFilters);
     setPage(1);
-    setError("");
+    setData(null);
+    setListError("");
+    setImportError("");
+    setPeriodError("");
     setNotice("");
     setImported(null);
     setImportName("");
   }
-  function search(event: FormEvent) {
-    event.preventDefault();
-    setQuery(new URLSearchParams(Object.entries(filters).filter(([, value]) => value)).toString());
+  function applyFilters(value: string) {
+    focusResults.current = false;
+    if (value !== query) setData(null);
+    setQuery(value);
     setPage(1);
+    setDetail(null);
     setSelectedId("");
     setComparison([]);
     setAttempt((value) => value + 1);
   }
+  function search(event: FormEvent) {
+    event.preventDefault();
+    if (filters.from && filters.to && filters.from > filters.to) {
+      setPeriodError("A data final precisa ser igual ou posterior à data inicial.");
+      return;
+    }
+    setPeriodError("");
+    const values = new URLSearchParams();
+    for (const [key, value] of Object.entries(filters)) {
+      if (value.trim()) values.set(key, value.trim());
+    }
+    applyFilters(values.toString());
+  }
+  function clearFilters() {
+    setFilters(emptyFilters);
+    setPeriodError("");
+    applyFilters("");
+    schoolFilterInput.current?.focus();
+  }
+  function openApplication(id: string) {
+    if (id === selectedId && detail) {
+      resultsHeading.current?.focus();
+      return;
+    }
+    focusResults.current = true;
+    setDetail(null);
+    if (id === selectedId && detailError) setDetailAttempt((value) => value + 1);
+    setSelectedId(id);
+  }
+  function startAssessment() {
+    setEditor({ initial: newAssessmentInput() });
+  }
+  function openImport() {
+    if (!importDisclosure.current) return;
+    importDisclosure.current.open = true;
+    importInput.current?.focus();
+  }
   async function chooseImport(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
+    const request = ++importAttempt.current;
     setImported(null);
     setImportName("");
     setNotice("");
-    setError("");
+    setImportError("");
     if (!file) return;
     try {
       if (file.size > 2 * 1024 * 1024) throw new Error("O arquivo de avaliação deve ter até 2 MB.");
       const parsed: unknown = JSON.parse(await file.text());
+      if (request !== importAttempt.current) return;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("Escolha um arquivo JSON com os dados de uma aplicação.");
+      }
       setImported(parsed);
       setImportName(file.name);
     } catch (e) {
-      setError(
+      if (request !== importAttempt.current) return;
+      setImportError(
         e instanceof SyntaxError
           ? "O arquivo não contém JSON válido."
           : e instanceof Error
             ? e.message
             : "Não foi possível ler o arquivo.",
       );
+      if (importInput.current) importInput.current.value = "";
     }
   }
   async function saveImport() {
     if (!imported || saving) return;
     setSaving(true);
-    setError("");
+    setImportError("");
     setNotice("");
     try {
       const response = await fetch("/assessments", {
@@ -161,13 +243,18 @@ export function Assessments({
       );
       setImported(null);
       setImportName("");
+      if (importInput.current) importInput.current.value = "";
+      focusResults.current = true;
+      setDetail(null);
+      setDetailAttempt((value) => value + 1);
       setSelectedId(result.id);
       setPage(1);
       setQuery("");
-      setFilters({ schoolId: "", classId: "", from: "", to: "" });
+      setFilters(emptyFilters);
+      setPeriodError("");
       setAttempt((value) => value + 1);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Não foi possível importar a aplicação.");
+      setImportError(e instanceof Error ? e.message : "Não foi possível importar a aplicação.");
     } finally {
       setSaving(false);
     }
@@ -175,7 +262,7 @@ export function Assessments({
   async function openEditor() {
     if (!detail || editing) return;
     setEditing(true);
-    setError("");
+    setEditorError("");
     try {
       const response = await fetch(`/assessments/${encodeURIComponent(detail.id)}/edit`);
       const current = await readApiResponse<{ payload: AssessmentInput; revision: number }>(
@@ -183,7 +270,7 @@ export function Assessments({
       );
       setEditor({ initial: current.payload, id: detail.id, revision: current.revision });
     } catch (error) {
-      setError(error instanceof Error ? error.message : "Não foi possível abrir a edição.");
+      setEditorError(error instanceof Error ? error.message : "Não foi possível abrir a edição.");
     } finally {
       setEditing(false);
     }
@@ -191,16 +278,28 @@ export function Assessments({
   if (editor)
     return (
       <div className="page-shell">
-        <SiteHeader active="assessments" />
-        <main className="bank-panel assessment-panel dashboard-panel">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="bank-panel assessment-panel dashboard-panel"
+          aria-labelledby="assessment-editor-heading"
+        >
           <AssessmentEditor
             {...editor}
-            onCancel={() => setEditor(null)}
+            onCancel={() => {
+              if (editor.id) focusResults.current = true;
+              else focusNewAssessment.current = true;
+              setEditor(null);
+            }}
             onSaved={(id) => {
               setEditor(null);
+              focusResults.current = true;
+              setDetail(null);
+              setDetailAttempt((value) => value + 1);
               setSelectedId(id);
               setQuery("");
-              setFilters({ schoolId: "", classId: "", from: "", to: "" });
+              setFilters(emptyFilters);
+              setPeriodError("");
               setPage(1);
               setComparison([]);
               setAttempt((value) => value + 1);
@@ -212,24 +311,38 @@ export function Assessments({
     );
   return (
     <div className="page-shell">
-      <SiteHeader active="assessments" />
-      <main className="bank-panel assessment-panel dashboard-panel">
-        <div className="dashboard-heading">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="bank-panel assessment-panel dashboard-panel"
+        aria-labelledby="assessments-title"
+      >
+        <div className="dashboard-heading page-heading">
           <div>
-            <p className="card-kicker">INTELIGÊNCIA AVALIATIVA</p>
-            <h1>
-              Avaliações e <span>dashboards</span>
-            </h1>
-            <p>Transforme os resultados em próximos passos para a aprendizagem.</p>
+            <h1 id="assessments-title">Avaliações</h1>
+            <p>Crie avaliações e acompanhe os resultados por escola e turma.</p>
           </div>
-          <button
-            type="button"
-            className="dashboard-demo-button"
-            disabled={saving}
-            onClick={toggleDemo}
-          >
-            {demo ? "Voltar aos meus dados" : "Ver demonstração"}
-          </button>
+          <div className="dashboard-actions">
+            {!demo && (
+              <button
+                ref={newAssessmentButton}
+                type="button"
+                className="filter-primary"
+                disabled={saving || editing}
+                onClick={startAssessment}
+              >
+                Nova avaliação
+              </button>
+            )}
+            <button
+              type="button"
+              className="filter-secondary"
+              disabled={saving || editing}
+              onClick={toggleDemo}
+            >
+              {demo ? "Voltar às avaliações" : "Ver demonstração"}
+            </button>
+          </div>
         </div>
         {demo && (
           <div className="dashboard-demo-notice" role="status">
@@ -238,28 +351,30 @@ export function Assessments({
           </div>
         )}
         {!demo && (
-          <button type="button" onClick={() => setEditor({ initial: newAssessmentInput() })}>
-            Nova avaliação
-          </button>
-        )}
-        {!demo && (
-          <details className="assessment-import">
+          <details className="assessment-import" ref={importDisclosure}>
             <summary>Importar aplicação</summary>
             <p>
-              Selecione o arquivo JSON de uma aplicação exportada pelo sistema principal. O arquivo
-              deve incluir questões, gabaritos, identificadores e respostas.
+              Use o arquivo JSON de até 2 MB exportado pelo sistema principal com as questões,
+              os gabaritos e as respostas da aplicação.
             </p>
             <label>
               Arquivo de avaliação
               <input
+                ref={importInput}
                 type="file"
                 accept=".json,application/json"
                 onChange={(event) => void chooseImport(event)}
                 disabled={saving}
               />
             </label>
-            {importName && <p>{importName}</p>}
-            <button type="button" disabled={!imported || saving} onClick={() => void saveImport()}>
+            {importName && <p role="status">Arquivo selecionado: {importName}</p>}
+            {importError && <p className="feedback error" role="alert">{importError}</p>}
+            <button
+              type="button"
+              className="filter-primary"
+              disabled={!imported || saving}
+              onClick={() => void saveImport()}
+            >
               {saving ? "Importando…" : "Importar e corrigir respostas"}
             </button>
           </details>
@@ -267,50 +382,85 @@ export function Assessments({
         <form className="bank-filters assessment-filters" onSubmit={search}>
           {(
             [
-              ["schoolId", "Escola"],
-              ["classId", "Turma"],
-              ["from", "De"],
-              ["to", "Até"],
+              ["schoolId", "Identificador da escola"],
+              ["classId", "Identificador da turma"],
+              ["from", "Data inicial"],
+              ["to", "Data final"],
             ] as const
           ).map(([key, label]) => (
             <label key={key}>
               {label}
               <input
+                ref={key === "schoolId" ? schoolFilterInput : undefined}
                 type={key === "from" || key === "to" ? "date" : "text"}
+                maxLength={key === "schoolId" || key === "classId" ? 200 : undefined}
                 value={filters[key]}
-                onChange={({ currentTarget }) =>
-                  setFilters((current) => ({ ...current, [key]: currentTarget.value }))
-                }
+                aria-invalid={key === "to" && !!periodError ? true : undefined}
+                aria-describedby={key === "to" && periodError ? "assessment-period-error" : undefined}
+                onChange={({ currentTarget }) => {
+                  const value = currentTarget.value;
+                  setFilters((current) => ({ ...current, [key]: value }));
+                  if (key === "from" || key === "to") setPeriodError("");
+                }}
               />
             </label>
           ))}
-          <button type="submit">Aplicar filtros</button>
+          {periodError && (
+            <p id="assessment-period-error" className="feedback error" role="alert">
+              {periodError}
+            </p>
+          )}
+          <div className="bank-actions">
+            <button type="submit" className="filter-primary">Aplicar filtros</button>
+            <button
+              type="button"
+              className="filter-secondary"
+              disabled={!query && !Object.values(filters).some(Boolean)}
+              onClick={clearFilters}
+            >
+              Limpar filtros
+            </button>
+          </div>
         </form>
-        {error && (
-          <p role="alert" className="feedback error">
-            {error}
-          </p>
+        {listError && (
+          <div className="feedback error">
+            <p role="alert">{listError}</p>
+            <button type="button" onClick={() => setAttempt((value) => value + 1)}>
+              Tentar novamente
+            </button>
+          </div>
         )}
         {notice && (
           <p role="status" className="feedback success">
             {notice}
           </p>
         )}
-        {loading && <p role="status">Carregando aplicações…</p>}
+        <div className="dashboard-list-heading">
+          <h2>Aplicações</h2>
+          <span className="list-status" role="status">
+            {loading && "Carregando aplicações…"}
+            {!loading && listError && visibleData && "Exibindo a última consulta concluída."}
+            {!loading && !listError && visibleData &&
+              (visibleData.total === 1 ? "1 aplicação" : `${visibleData.total} aplicações`)}
+          </span>
+        </div>
         {visibleData && (
           <>
-            <div className="dashboard-list-heading">
-              <h2>Aplicações</h2>
-              <span>{visibleData.total} encontrada(s)</span>
-            </div>
-            {!visibleData.total && (
+            {!visibleData.total && !listError && !loading && (
               <div className="dashboard-empty">
-                <h3>Nenhuma aplicação neste período</h3>
+                <h3>{query ? "Nenhuma aplicação para estes filtros" : "Não há aplicações"}</h3>
                 <p>
-                  {demo
-                    ? "Ajuste os filtros para consultar os exemplos."
-                    : "Importe os resultados de uma avaliação ou explore a demonstração para conhecer o painel."}
+                  {query
+                    ? "Altere os filtros ou limpe a busca para consultar todas as aplicações."
+                    : "Crie uma avaliação ou importe uma aplicação para consultar os resultados."}
                 </p>
+                <div className="empty-actions">
+                  {query ? (
+                    <button type="button" onClick={clearFilters}>Limpar filtros</button>
+                  ) : (
+                    <button type="button" onClick={openImport}>Importar aplicação</button>
+                  )}
+                </div>
               </div>
             )}
             <div className="assessment-applications">
@@ -319,7 +469,7 @@ export function Assessments({
                   type="button"
                   key={application.id}
                   aria-pressed={selectedId === application.id}
-                  onClick={() => setSelectedId(application.id)}
+                  onClick={() => openApplication(application.id)}
                 >
                   <strong>{application.title}</strong>
                   <span>
@@ -334,8 +484,8 @@ export function Assessments({
               <nav className="bank-pagination" aria-label="Paginação de avaliações">
                 <button
                   type="button"
-                  disabled={page <= 1 || loading}
-                  onClick={() => setPage((value) => value - 1)}
+                disabled={visibleData.page <= 1 || loading}
+                onClick={() => setPage(visibleData.page - 1)}
                 >
                   Página anterior
                 </button>
@@ -345,8 +495,8 @@ export function Assessments({
                 </span>
                 <button
                   type="button"
-                  disabled={page * visibleData.pageSize >= visibleData.total || loading}
-                  onClick={() => setPage((value) => value + 1)}
+                  disabled={visibleData.page * visibleData.pageSize >= visibleData.total || loading}
+                  onClick={() => setPage(visibleData.page + 1)}
                 >
                   Próxima página
                 </button>
@@ -354,14 +504,25 @@ export function Assessments({
             )}
           </>
         )}
-        {selectedId && !detail && !error && <p role="status">Carregando resultados…</p>}
+        {selectedId && !detail && !detailError && <p role="status">Carregando resultados…</p>}
+        {detailError && (
+          <div className="feedback error">
+            <p role="alert">{detailError}</p>
+            <button type="button" onClick={() => openApplication(selectedId)}>
+              Tentar abrir resultados novamente
+            </button>
+          </div>
+        )}
+        {editorError && <p className="feedback error" role="alert">{editorError}</p>}
         {detail && (
           <AssessmentDashboard
             key={`${detail.id}-${detail.revision ?? 1}`}
             detail={detail}
             demo={demo}
-            onOpenApplication={setSelectedId}
-            onEdit={!demo && !editing ? () => void openEditor() : undefined}
+            headingRef={resultsHeading}
+            editing={editing}
+            onOpenApplication={openApplication}
+            onEdit={!demo ? () => void openEditor() : undefined}
             comparisonFull={
               comparison.some((item) => item.id === detail.id) || comparison.length >= 2
             }

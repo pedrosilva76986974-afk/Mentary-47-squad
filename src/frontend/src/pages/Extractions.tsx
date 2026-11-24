@@ -1,5 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { SiteHeader } from "../components/SiteHeader.js";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { readApiResponse } from "../utils/api-response.js";
 import { notifyQuestionBankChanged, subscribeToBankUpdates } from "../utils/bank-updates.js";
 
@@ -30,10 +29,12 @@ export function Extractions() {
   const [page, setPage] = useState(1);
   const [attempt, setAttempt] = useState(0);
   const [data, setData] = useState<Page | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [restoreError, setRestoreError] = useState("");
+  const [restored, setRestored] = useState<Entry | null>(null);
   const [restoring, setRestoring] = useState<string | null>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
     const unsubscribe = subscribeToBankUpdates(() => {
@@ -62,51 +63,60 @@ export function Extractions() {
         }
         setData(value);
       })
-      .catch((error) => {
-        if (!controller.signal.aborted)
-          setError(
-            error instanceof Error ? error.message : "Não foi possível consultar as extrações.",
-          );
+      .catch(() => {
+        if (!controller.signal.aborted) setError("Não foi possível consultar as extrações.");
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
   }, [state, query, page, attempt]);
-  function search(event: FormEvent) {
-    event.preventDefault();
-    setQuery(draft.trim());
+  function applySearch(value: string) {
+    if (value !== query) setData(null);
+    setQuery(value);
     setPage(1);
     setAttempt((value) => value + 1);
+  }
+  function search(event: FormEvent) {
+    event.preventDefault();
+    applySearch(draft.trim());
+  }
+  function clearSearch() {
+    setDraft("");
+    applySearch("");
+    searchInput.current?.focus();
   }
   async function restore(entry: Entry) {
     if (restoring) return;
     setRestoring(entry.id);
-    setError("");
-    setNotice("");
+    setRestoreError("");
+    setRestored(null);
     try {
       await fetch(`/documents/${encodeURIComponent(entry.id)}/restore`, { method: "POST" }).then(
         (response) => readApiResponse(response),
       );
-      setNotice(
-        `Extração “${entry.fileName}” restaurada. Abra a aba Extrações para continuar a revisão.`,
-      );
+      setRestored(entry);
       setAttempt((value) => value + 1);
       notifyQuestionBankChanged();
     } catch (error) {
-      setError(error instanceof Error ? error.message : "Não foi possível restaurar a extração.");
+      setRestoreError(
+        error instanceof Error ? error.message : "Não foi possível restaurar a extração.",
+      );
     } finally {
       setRestoring(null);
     }
   }
   return (
     <div className="page-shell">
-      <SiteHeader active="extractions" />
-      <main className="bank-panel extraction-history" aria-busy={loading}>
-        <div className="dashboard-heading">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="bank-panel extraction-history"
+        aria-labelledby="extractions-title"
+      >
+        <div className="dashboard-heading page-heading">
           <div>
-            <p className="card-kicker">SEUS DOCUMENTOS</p>
-            <h1>Extrações e lixeira</h1>
+            <h1 id="extractions-title">Extrações e lixeira</h1>
             <p>Retome revisões anteriores e recupere extrações excluídas.</p>
           </div>
           <a className="history-new-link" href="/">
@@ -125,20 +135,23 @@ export function Extractions() {
               key={key}
               aria-pressed={state === key}
               onClick={() => {
+                if (state === key) return;
                 setState(key);
                 setPage(1);
                 setData(null);
-                setNotice("");
+                setRestored(null);
+                setRestoreError("");
               }}
             >
               {label}
             </button>
           ))}
         </div>
-        <form className="extraction-search" onSubmit={search}>
+        <form className="extraction-search" role="search" aria-label="Extrações" onSubmit={search}>
           <label>
             Buscar pelo nome do arquivo ou identificador
             <input
+              ref={searchInput}
               type="search"
               maxLength={200}
               value={draft}
@@ -146,10 +159,25 @@ export function Extractions() {
               placeholder="Ex.: atividade de matemática"
             />
           </label>
-          <button type="submit">Pesquisar</button>
-          <button type="button" disabled={loading} onClick={() => setAttempt((value) => value + 1)}>
-            Atualizar
-          </button>
+          <div className="bank-actions">
+            <button type="submit" className="filter-primary">Pesquisar</button>
+            <button
+              type="button"
+              className="filter-secondary"
+              disabled={!draft && !query}
+              onClick={clearSearch}
+            >
+              Limpar busca
+            </button>
+            <button
+              type="button"
+              className="filter-secondary"
+              disabled={loading}
+              onClick={() => setAttempt((value) => value + 1)}
+            >
+              {error ? "Tentar novamente" : "Atualizar"}
+            </button>
+          </div>
         </form>
         {state === "deleted" && (
           <p className="history-explanation">
@@ -162,27 +190,31 @@ export function Extractions() {
             {error}
           </p>
         )}
-        {notice && (
-          <p className="feedback success" role="status">
-            {notice}
-          </p>
+        {restoreError && <p className="feedback error" role="alert">{restoreError}</p>}
+        {restored && (
+          <div className="feedback success">
+            <p role="status">Extração “{restored.fileName}” restaurada.</p>
+            <a href={`/?review=${encodeURIComponent(restored.id)}`}>Abrir revisão</a>
+          </div>
         )}
-        <p role="status">
-          {loading
-            ? "Consultando extrações…"
-            : data
-              ? `${data.total} extração(ões) encontrada(s)`
-              : "Nenhum resultado carregado."}
+        <p className="list-status" role="status">
+          {loading && "Consultando extrações…"}
+          {!loading && error && data && "Exibindo a última consulta concluída."}
+          {!loading && !error && data &&
+            (data.total === 1 ? "1 extração encontrada" : `${data.total} extrações encontradas`)}
         </p>
         {!!data?.unavailableCount && (
           <p role="status">
-            {data.unavailableCount} registro(s) em arquivo não puderam ser lidos. Os demais
-            resultados foram preservados.
+            {data.unavailableCount === 1
+              ? "Um registro não pôde ser lido."
+              : `${data.unavailableCount} registros não puderam ser lidos.`}
           </p>
         )}
         {data && !data.extractions.length && !loading && !error && (
           <div className="dashboard-empty">
-            <h2>{state === "deleted" ? "Lixeira vazia" : "Nenhuma extração encontrada"}</h2>
+            <h2>
+              {query ? "Nenhuma extração para esta busca" : state === "deleted" ? "Lixeira vazia" : "Não há extrações"}
+            </h2>
             <p>
               {query
                 ? "Experimente outro nome ou identificador."
@@ -190,6 +222,12 @@ export function Extractions() {
                   ? "As extrações excluídas aparecerão aqui enquanto estiverem disponíveis."
                   : "Envie um documento para iniciar a primeira revisão."}
             </p>
+            <div className="empty-actions">
+              {query && <button type="button" onClick={clearSearch}>Limpar busca</button>}
+              {!query && state === "active" && (
+                <a className="history-new-link" href="/">Enviar material</a>
+              )}
+            </div>
           </div>
         )}
         <div className="extraction-history-list">
@@ -199,8 +237,8 @@ export function Extractions() {
                 <div>
                   <h2>{entry.fileName}</h2>
                   <p>
-                    {new Date(entry.processedAt).toLocaleString("pt-BR")} · {entry.pages} página(s)
-                    ·{" "}
+                    {new Date(entry.processedAt).toLocaleString("pt-BR")} · {entry.pages}{" "}
+                    {entry.pages === 1 ? "página" : "páginas"} ·{" "}
                     {entry.method === "pdf-text"
                       ? "Texto do PDF"
                       : entry.method === "hybrid"
@@ -208,18 +246,20 @@ export function Extractions() {
                         : "OCR"}
                   </p>
                 </div>
-                <span className="extraction-history-count">{entry.questionCount} questões</span>
+                <span className="extraction-history-count">
+                  {entry.questionCount} {entry.questionCount === 1 ? "questão" : "questões"}
+                </span>
               </div>
               <div className="extraction-history-statuses">
-                <span>{entry.approved} aprovadas</span>
+                <span>{entry.approved} {entry.approved === 1 ? "aprovada" : "aprovadas"}</span>
                 <span>{entry.pending} em revisão</span>
-                <span>{entry.rejected} rejeitadas</span>
+                <span>{entry.rejected} {entry.rejected === 1 ? "rejeitada" : "rejeitadas"}</span>
               </div>
               <div className="extraction-history-actions">
                 <small>ID: {entry.id}</small>
                 {state === "active" ? (
                   <a href={`/?review=${encodeURIComponent(entry.id)}`}>
-                    Abrir revisão <span aria-hidden="true">↗</span>
+                    Abrir revisão <span aria-hidden="true">→</span>
                   </a>
                 ) : (
                   <button type="button" disabled={!!restoring} onClick={() => void restore(entry)}>
@@ -234,18 +274,18 @@ export function Extractions() {
           <nav className="bank-pagination" aria-label="Paginação de extrações">
             <button
               type="button"
-              disabled={page <= 1 || loading}
-              onClick={() => setPage((value) => value - 1)}
+              disabled={data.page <= 1 || loading}
+              onClick={() => setPage(data.page - 1)}
             >
               Página anterior
             </button>
             <span>
-              Página {page} de {data.pages}
+              Página {data.page} de {data.pages}
             </span>
             <button
               type="button"
-              disabled={page >= data.pages || loading}
-              onClick={() => setPage((value) => value + 1)}
+              disabled={data.page >= data.pages || loading}
+              onClick={() => setPage(data.page + 1)}
             >
               Próxima página
             </button>

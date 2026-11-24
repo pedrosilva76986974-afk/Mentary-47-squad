@@ -38,11 +38,10 @@ export function ReviewChecklist({
       <header className="review-checklist-heading">
         <div className="review-checklist-title">
           <span className="review-checklist-symbol" aria-hidden="true">
-            !{" "}
+            !
           </span>
           <div>
-            <p className="review-checklist-eyebrow">ANTES DE APROVAR</p>
-            <h3>Pendências de conferência</h3>
+            <h2>Pendências de conferência</h2>
             <p>Veja o que falta e escolha uma questão para continuar.</p>
           </div>
         </div>

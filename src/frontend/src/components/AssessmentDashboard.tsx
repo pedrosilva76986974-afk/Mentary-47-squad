@@ -1,5 +1,5 @@
 import { useDashboardSettings } from "../hooks/useDashboardSettings.js";
-import { useState } from "react";
+import { useEffect, useId, useRef, useState, type Ref } from "react";
 import type { AssessmentDetail, AssessmentGroup } from "../types/assessment.js";
 import {
   assessmentReportCsv,
@@ -11,14 +11,25 @@ import {
 import { AssessmentAlerts, AssessmentHistory } from "./AssessmentInsights.js";
 import { BrandIcon } from "./BrandIcon.js";
 
-function AssessmentResultTable({ title, rows }: { title: string; rows: AssessmentGroup[] }) {
+function AssessmentResultTable({
+  title,
+  rows,
+  headingRef,
+}: {
+  title: string;
+  rows: AssessmentGroup[];
+  headingRef?: Ref<HTMLHeadingElement>;
+}) {
+  const headingId = useId();
   return (
     <section className="assessment-report">
-      <h3>{title}</h3>
+      <h3 id={headingId} ref={headingRef} tabIndex={headingRef ? -1 : undefined}>
+        {title}
+      </h3>
       {!rows.length ? (
         <p>Nenhuma informação cadastrada nesta dimensão.</p>
       ) : (
-        <div className="assessment-table-scroll">
+        <div className="assessment-table-scroll" role="region" aria-labelledby={headingId} tabIndex={0}>
           <table>
             <caption className="sr-only">{title}: acertos, erros, omissões e tempo médio</caption>
             <thead>
@@ -52,7 +63,7 @@ function AssessmentResultTable({ title, rows }: { title: string; rows: Assessmen
                       min={0}
                       max={100}
                       value={row.percentage}
-                      aria-label={`Desempenho de ${row.id}`}
+                      aria-hidden="true"
                     />{" "}
                     {formatPercentage(row.percentage)}
                   </td>
@@ -89,9 +100,13 @@ export function AssessmentDashboard({
   comparisonFull,
   onEdit,
   onOpenApplication,
+  headingRef,
+  editing = false,
 }: {
   onEdit?: () => void;
   onOpenApplication: (id: string) => void;
+  headingRef?: Ref<HTMLHeadingElement>;
+  editing?: boolean;
   detail: AssessmentDetail;
   demo: boolean;
   onCompare: () => void;
@@ -108,6 +123,17 @@ export function AssessmentDashboard({
     dimension: "skills" | "descriptors";
     id: string;
   } | null>(null);
+  const groupTrigger = useRef<HTMLButtonElement>(null);
+  const overviewButton = useRef<HTMLButtonElement>(null);
+  const relatedHeading = useRef<HTMLHeadingElement>(null);
+  const questionsHeading = useRef<HTMLHeadingElement>(null);
+  const relatedId = useId();
+
+  useEffect(() => {
+    if (focusGroup) relatedHeading.current?.focus();
+    else if (focusQuestion) questionsHeading.current?.focus();
+  }, [focusGroup, focusQuestion]);
+
   const { summary } = detail.results;
   const groups = [...detail.results[dimension]].sort(
     (a, b) => a.percentage - b.percentage || a.id.localeCompare(b.id),
@@ -138,15 +164,17 @@ export function AssessmentDashboard({
       <div className="dashboard-detail-heading">
         <div>
           <p className="dashboard-eyebrow">RESULTADOS DA APLICAÇÃO</p>
-          <h2>{detail.title}</h2>
+          <h2 id="assessment-results-heading" ref={headingRef} tabIndex={-1}>
+            {detail.title}
+          </h2>
           <p>
             {detail.classId} · {detail.schoolId} · {detail.appliedAt.split("-").reverse().join("/")}
           </p>
         </div>
         <div className="dashboard-actions">
           {onEdit && (
-            <button type="button" onClick={onEdit}>
-              Editar avaliação
+            <button type="button" aria-disabled={editing} onClick={editing ? undefined : onEdit}>
+              {editing ? "Abrindo editor…" : "Editar avaliação"}
             </button>
           )}
           <button type="button" disabled={comparisonFull} onClick={onCompare}>
@@ -198,6 +226,7 @@ export function AssessmentDashboard({
           <button
             type="button"
             key={key}
+            ref={key === "overview" ? overviewButton : undefined}
             aria-pressed={view === key}
             onClick={() => {
               setView(key);
@@ -219,7 +248,7 @@ export function AssessmentDashboard({
                 <div
                   className="dashboard-donut"
                   role="img"
-                  aria-label={`${summary.correct} acertos, ${summary.incorrect} erros e ${summary.omitted} respostas em branco`}
+                  aria-label={`${summary.total} respostas: ${summary.correct} acertos, ${summary.incorrect} erros e ${summary.omitted} respostas em branco`}
                   style={{
                     background: summary.total
                       ? `conic-gradient(var(--chart-correct, #347b5a) 0 ${correct}%, var(--chart-incorrect, #c16847) ${correct}% ${correct + incorrect}%, var(--chart-omitted, #e1dce9) ${correct + incorrect}% 100%)`
@@ -256,7 +285,6 @@ export function AssessmentDashboard({
                 <label>
                   <span className="sr-only">Dimensão do mapa de desempenho</span>
                   <select
-                    aria-label="Dimensão do mapa de desempenho"
                     value={dimension}
                     onChange={(event) => {
                       setDimension(event.currentTarget.value as typeof dimension);
@@ -271,23 +299,32 @@ export function AssessmentDashboard({
               <p>Selecione um item para consultar as questões relacionadas.</p>
               {!groups.length && <p>Esta aplicação ainda não possui dados nesta dimensão.</p>}
               <div className="dashboard-bars">
-                {groups.map((group) => (
-                  <button
-                    type="button"
-                    key={group.id}
-                    className={
-                      needsAttention(group, threshold) ? "dashboard-bar attention" : "dashboard-bar"
-                    }
-                    aria-pressed={focusGroup?.id === group.id && focusGroup.dimension === dimension}
-                    onClick={() => setFocusGroup({ dimension, id: group.id })}
-                  >
-                    <span>{group.id}</span>
-                    <strong>{formatPercentage(group.percentage)}</strong>
-                    <span className="dashboard-bar-track" aria-hidden="true">
-                      <i style={{ width: `${group.percentage}%` }} />
-                    </span>
-                  </button>
-                ))}
+                {groups.map((group) => {
+                  const selected = focusGroup?.id === group.id && focusGroup.dimension === dimension;
+                  const belowThreshold = needsAttention(group, threshold);
+                  return (
+                    <button
+                      type="button"
+                      key={group.id}
+                      className={belowThreshold ? "dashboard-bar attention" : "dashboard-bar"}
+                      aria-pressed={selected}
+                      aria-controls={selected ? relatedId : undefined}
+                      onClick={(event) => {
+                        groupTrigger.current = event.currentTarget;
+                        setFocusGroup({ dimension, id: group.id });
+                      }}
+                    >
+                      <span>
+                        {group.id}
+                        {belowThreshold && <small>Abaixo da referência</small>}
+                      </span>
+                      <strong>{formatPercentage(group.percentage)}</strong>
+                      <span className="dashboard-bar-track" aria-hidden="true">
+                        <i style={{ width: `${group.percentage}%` }} />
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </section>
           </div>
@@ -307,7 +344,6 @@ export function AssessmentDashboard({
             <label>
               Referência de acertos
               <select
-                aria-label="Referência de acertos"
                 value={threshold}
                 disabled={settings.busy}
                 onChange={(event) => {
@@ -343,11 +379,19 @@ export function AssessmentDashboard({
             )}
           </section>
           {focusGroup && (
-            <section className="dashboard-card" aria-label="Questões relacionadas">
+            <section id={relatedId} className="dashboard-card" aria-label="Questões relacionadas">
               <div className="dashboard-card-heading">
-                <h3>{focusGroup.id}</h3>
-                <button type="button" onClick={() => setFocusGroup(null)}>
-                  Fechar detalhe
+                <h3 ref={relatedHeading} tabIndex={-1}>
+                  Questões relacionadas a {focusGroup.id}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFocusGroup(null);
+                    (groupTrigger.current ?? overviewButton.current)?.focus();
+                  }}
+                >
+                  Fechar questões relacionadas
                 </button>
               </div>
               <AssessmentResultTable
@@ -387,6 +431,7 @@ export function AssessmentDashboard({
           detail={detail}
           settings={settings}
           onInspect={(alert) => {
+            groupTrigger.current = null;
             if (alert.dimension === "questions") {
               setFocusQuestion(alert.targetId);
               setView("questions");
@@ -404,12 +449,19 @@ export function AssessmentDashboard({
       {view === "questions" && (
         <>
           {focusQuestion && (
-            <button type="button" onClick={() => setFocusQuestion(null)}>
+            <button
+              type="button"
+              onClick={() => {
+                setFocusQuestion(null);
+                questionsHeading.current?.focus();
+              }}
+            >
               Mostrar todas as questões
             </button>
           )}
           <AssessmentResultTable
             title="Desempenho e alternativas por questão"
+            headingRef={questionsHeading}
             rows={detail.results.questions.filter(
               (row) => !focusQuestion || row.id === focusQuestion,
             )}

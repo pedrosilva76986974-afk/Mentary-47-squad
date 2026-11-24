@@ -1,5 +1,5 @@
 import { newQuestion } from "../utils/assessment-input.js";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { AssessmentInput } from "../types/assessment.js";
 import { readApiResponse } from "../utils/api-response.js";
 import { QuestionIllustrations } from "./QuestionIllustrations.js";
@@ -25,12 +25,31 @@ export function AssessmentEditor({
   const [studentPage, setStudentPage] = useState(0);
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<{ message: string } | null>(null);
   const [conflict, setConflict] = useState(false);
+  const editorHeading = useRef<HTMLHeadingElement>(null);
+  const editorForm = useRef<HTMLFormElement>(null);
+  const editorError = useRef<HTMLParagraphElement>(null);
+  const requestedFocus = useRef<string>(undefined);
   const question = input.questions[questionIndex]!;
   const dirty =
+    !!reason.trim() ||
     JSON.stringify(input) !== JSON.stringify(initial) ||
     initial.questions.some((q) => (bncc[q.id] ?? "") !== (q.bnccSkills ?? []).join(", "));
+
+  useEffect(() => {
+    editorHeading.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    const fieldName = requestedFocus.current;
+    if (!fieldName) return;
+    requestedFocus.current = undefined;
+    const target =
+      fieldName === "error" ? editorError.current : editorForm.current?.elements.namedItem(fieldName);
+    if (target instanceof HTMLElement) target.focus();
+  });
+
   useEffect(() => {
     const beforeUnload = (event: BeforeUnloadEvent) => {
       if (dirty) {
@@ -102,10 +121,17 @@ export function AssessmentEditor({
         !q.alternatives.some((a) => a.label === q.answerKey),
     );
     if (invalidQuestion >= 0) {
+      const incomplete = input.questions[invalidQuestion]!;
+      const emptyAlternative = incomplete.alternatives.findIndex((option) => !option.text.trim());
+      requestedFocus.current = !incomplete.prompt.trim()
+        ? "question-prompt"
+        : emptyAlternative >= 0
+          ? `alternative-${emptyAlternative}`
+          : "question-answer-key";
       setQuestionIndex(invalidQuestion);
-      setError(
-        `Complete o enunciado, as alternativas e o gabarito da questão ${invalidQuestion + 1}.`,
-      );
+      setError({
+        message: `Complete o enunciado, as alternativas e o gabarito da questão ${invalidQuestion + 1}.`,
+      });
       return;
     }
     const studentIds = new Set<string>();
@@ -115,14 +141,15 @@ export function AssessmentEditor({
       return invalid;
     });
     if (invalidStudent >= 0) {
+      requestedFocus.current = `student-${invalidStudent}`;
       setStudentPage(Math.floor(invalidStudent / 20));
-      setError(
-        `Confira o identificador do estudante ${invalidStudent + 1}: ele deve ser preenchido e único.`,
-      );
+      setError({
+        message: `Informe um identificador preenchido e único para o estudante ${invalidStudent + 1}.`,
+      });
       return;
     }
     setSaving(true);
-    setError("");
+    setError(null);
     setConflict(false);
     try {
       const response = await fetch(id ? `/assessments/${encodeURIComponent(id)}` : "/assessments", {
@@ -136,18 +163,20 @@ export function AssessmentEditor({
       const result = await readApiResponse<{ id: string }>(response);
       onSaved(result.id);
     } catch (error) {
-      setError(error instanceof Error ? error.message : "Não foi possível salvar a avaliação.");
+      requestedFocus.current = "error";
+      setError({
+        message: error instanceof Error ? error.message : "Não foi possível salvar a avaliação.",
+      });
     } finally {
       setSaving(false);
     }
   }
   return (
-    <section className="assessment-editor" aria-label={id ? "Editar avaliação" : "Nova avaliação"}>
+    <section className="assessment-editor" aria-labelledby="assessment-editor-heading">
       <div className="dashboard-card-heading">
-        <div>
-          <p className="dashboard-eyebrow">CADASTRO DE AVALIAÇÕES</p>
-          <h2>{id ? "Editar avaliação" : "Nova avaliação"}</h2>
-        </div>
+        <h1 id="assessment-editor-heading" ref={editorHeading} tabIndex={-1}>
+          {id ? "Editar avaliação" : "Nova avaliação"}
+        </h1>
         <button
           type="button"
           disabled={saving}
@@ -163,8 +192,9 @@ export function AssessmentEditor({
         Cadastre as questões, indique o gabarito e registre as respostas. Ao salvar, a correção e os
         indicadores são calculados automaticamente.
       </p>
-      <form onSubmit={(event) => void save(event)}>
+      <form ref={editorForm} aria-busy={saving} onSubmit={(event) => void save(event)}>
         <fieldset disabled={saving} className="assessment-editor-fields">
+          <legend className="sr-only">Dados da avaliação</legend>
           <div className="assessment-form-grid">
             {(
               [
@@ -190,11 +220,12 @@ export function AssessmentEditor({
           </div>
           <section className="dashboard-card">
             <div className="dashboard-card-heading">
-              <h3>Questões ({input.questions.length})</h3>
+              <h2>Questões ({input.questions.length})</h2>
               <button
                 type="button"
                 disabled={input.questions.length >= 200}
                 onClick={() => {
+                  requestedFocus.current = "question-prompt";
                   setInput((current) => ({
                     ...current,
                     questions: [...current.questions, newQuestion()],
@@ -208,7 +239,7 @@ export function AssessmentEditor({
             <label>
               Questão em edição
               <select
-                aria-label="Questão em edição"
+                name="question-select"
                 value={questionIndex}
                 onChange={({ currentTarget }) => setQuestionIndex(Number(currentTarget.value))}
               >
@@ -223,6 +254,7 @@ export function AssessmentEditor({
             <label>
               Enunciado
               <textarea
+                name="question-prompt"
                 required
                 maxLength={20000}
                 rows={4}
@@ -236,6 +268,7 @@ export function AssessmentEditor({
                 <label>
                   Alternativa {option.label}
                   <input
+                    name={`alternative-${index}`}
                     required
                     maxLength={10000}
                     value={option.text}
@@ -255,14 +288,15 @@ export function AssessmentEditor({
                     input.students.some((s) => s.answers[question.id]?.answer === option.label)
                   }
                   title="Alternativas já respondidas precisam ser corrigidas nas respostas antes de remover."
-                  onClick={() =>
+                  onClick={() => {
+                    requestedFocus.current = `alternative-${Math.min(index, question.alternatives.length - 2)}`;
                     changeQuestion({
                       alternatives: question.alternatives.filter((_, i) => i !== index),
                       ...(question.answerKey === option.label ? { answerKey: "" } : {}),
-                    })
-                  }
+                    });
+                  }}
                 >
-                  Remover {option.label}
+                  Remover alternativa {option.label}
                 </button>
               </div>
             ))}
@@ -274,6 +308,7 @@ export function AssessmentEditor({
                   const label = [..."ABCDEFGHIJKLMNOPQRST"].find(
                     (label) => !question.alternatives.some((a) => a.label === label),
                   )!;
+                  requestedFocus.current = `alternative-${question.alternatives.length}`;
                   changeQuestion({ alternatives: [...question.alternatives, { label, text: "" }] });
                 }}
               >
@@ -289,6 +324,7 @@ export function AssessmentEditor({
                     )
                   )
                     return;
+                  requestedFocus.current = "question-select";
                   setInput((current) => ({
                     ...current,
                     questions: current.questions.filter((q) => q.id !== question.id),
@@ -307,10 +343,10 @@ export function AssessmentEditor({
             </div>
             <div className="assessment-form-grid">
               <label>
-                Gabarito
+                Gabarito da questão
                 <select
+                  name="question-answer-key"
                   required
-                  aria-label="Gabarito da avaliação"
                   value={question.answerKey}
                   onChange={({ currentTarget }) =>
                     changeQuestion({ answerKey: currentTarget.value })
@@ -348,7 +384,7 @@ export function AssessmentEditor({
           <section className="dashboard-card">
             <div className="dashboard-card-heading">
               <div>
-                <h3>Respostas dos estudantes ({input.students.length})</h3>
+                <h2>Respostas dos estudantes ({input.students.length})</h2>
                 <p>
                   Respostas da questão {questionIndex + 1}. Use identificadores, sem nomes ou
                   e-mails.
@@ -358,6 +394,7 @@ export function AssessmentEditor({
                 type="button"
                 disabled={input.students.length >= 500}
                 onClick={() => {
+                  requestedFocus.current = `student-${input.students.length}`;
                   let next = input.students.length + 1;
                   while (input.students.some((s) => s.id === `estudante-${next}`)) next++;
                   setInput((current) => ({
@@ -380,6 +417,7 @@ export function AssessmentEditor({
                     <label>
                       Identificador do estudante {index + 1}
                       <input
+                        name={`student-${index}`}
                         required
                         maxLength={200}
                         value={student.id}
@@ -463,6 +501,7 @@ export function AssessmentEditor({
                       type="button"
                       disabled={input.students.length <= 1}
                       onClick={() => {
+                        requestedFocus.current = `student-${Math.min(index, input.students.length - 2)}`;
                         setInput((current) => ({
                           ...current,
                           students: current.students.filter((_, i) => i !== index),
@@ -481,7 +520,7 @@ export function AssessmentEditor({
                 );
               })}
             {input.students.length > 20 && (
-              <div className="bank-pagination">
+              <nav className="bank-pagination" aria-label="Paginação de estudantes">
                 <button
                   type="button"
                   disabled={!studentPage}
@@ -489,7 +528,7 @@ export function AssessmentEditor({
                 >
                   Estudantes anteriores
                 </button>
-                <span>
+                <span role="status">
                   Página {studentPage + 1} de {Math.ceil(input.students.length / 20)}
                 </span>
                 <button
@@ -499,7 +538,7 @@ export function AssessmentEditor({
                 >
                   Próximos estudantes
                 </button>
-              </div>
+              </nav>
             )}
           </section>
           {id && (
@@ -515,7 +554,7 @@ export function AssessmentEditor({
             </label>
           )}
           <div className="dashboard-actions">
-            <button type="submit">
+            <button type="submit" className="filter-primary">
               {saving ? "Salvando…" : id ? "Salvar nova versão" : "Salvar e corrigir avaliação"}
             </button>
             <button type="button" onClick={downloadDraft}>
@@ -524,9 +563,10 @@ export function AssessmentEditor({
           </div>
         </fieldset>
       </form>
+      {saving && <p role="status">Salvando avaliação e calculando os resultados…</p>}
       {error && (
-        <p role="alert" className="feedback error">
-          {error}
+        <p ref={editorError} role="alert" tabIndex={-1} className="feedback error">
+          {error.message}
         </p>
       )}
       {conflict && (
