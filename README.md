@@ -96,6 +96,12 @@ As questões ficam disponíveis na tela de revisão logo após o envio. Também 
 
 Os dados das revisões — texto extraído, questões, alternativas e alterações feitas pelo revisor — ficam no PostgreSQL. Os metadados de origem continuam em `src/backend/uploads/manifest.json` e os arquivos originais ficam em `src/backend/uploads/documents`; eles podem ser consultados pela rota `GET /documents/{id}/source`. O PostgreSQL e os arquivos precisam estar disponíveis para restaurar uma revisão completa. Por padrão, documentos e revisões não publicados com mais de 30 dias são removidos na inicialização e depois diariamente. Documentos vinculados a publicações ativas são protegidos para preservar imagens e rastreabilidade. Configure `MENTARY_RETENTION_DAYS` para outro prazo em dias ou use `0` para desativar a limpeza automática.
 
+### OCRia Nano
+
+Em `src/backend`, rode `npm ci` e depois `npx lit models pull ocria-nano` para instalar os pesos e o runtime local. Defina `MENTARY_OCR_ENGINE=ocria-nano` no `.env` da raiz e reinicie o backend. O Nano roda em CPU para imagens e páginas de PDF que precisam de OCR. Páginas com texto utilizável continuam usando PDF.js, e falhas do Nano são registradas no log antes de tentar o Tesseract. Use `MENTARY_OCR_ENGINE=tesseract` para selecionar o motor anterior.
+
+Rode `npm run test:ocr:nano` em `src/backend` para conferir o corpus de PNG, JPEG e PDF escaneado com o Nano. O teste acusa qualquer fallback. Os pesos são baixados à parte sob a [licença do modelo](https://huggingface.co/llamaindex/OCRia-nano-1#license).
+
 ## Banco de questões próprio
 
 Abra **BANCO DE QUESTÕES** na navegação, ou /?bank=1. A tela pesquisa enunciados e combina filtros de disciplina, série, tema, BNCC, descritor e dificuldade. Os filtros pedagógicos comparam valores completos. Há paginação, consulta das origens e recortes visuais, seleção de até 100 questões e exportação da seleção em JSON. Uma seleção que deixou de estar publicada precisa ser atualizada antes da exportação.

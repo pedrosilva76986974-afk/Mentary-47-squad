@@ -102,15 +102,17 @@ async function createHarness(t: TestContext) {
     const candidates = JSON.parse(body.messages[1]!.content) as {
       id: number;
       anchors: Record<string, number[]>;
-    }[] | { starts: number[]; markers: [number, string][]; lines: [number, string][] };
+    }[] | { blocks: { start: number; end: number; anchors: Record<string, number[]> }[]; lines: [number, string][] };
     if (!Array.isArray(candidates)) {
-      const optionStarts = Array.from("ABCDE", label => candidates.markers.find(([, marker]) => marker === label)?.[0]);
+      const { start, end, anchors } = candidates.blocks[0]!;
+      const optionStarts = Array.from("ABCDE", label =>
+        anchors[label]?.find(index => candidates.lines[index]?.[1].startsWith(`${label})`)));
       assert.ok(optionStarts.every(Number.isInteger));
       return new Promise<Response>(resolveCall => {
         calls.push({
           signal: init?.signal,
           answer: () => resolveCall(Response.json({ message: { content: JSON.stringify({ questions: [{
-            start: candidates.starts[0], optionStarts, end: candidates.lines.length,
+            start, optionStarts, end,
           }] }) } })),
         });
       });

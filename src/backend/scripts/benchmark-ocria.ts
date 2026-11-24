@@ -1,6 +1,4 @@
-import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
-import { resolve } from "node:path";
+import { LiteParse, models } from "@llamaindex/liteparse";
 import { PDFDocument } from "pdf-lib";
 import { extractDocument } from "../src/services/document-extraction.service.js";
 import { closeOcrWorker } from "../src/services/ocr.service.js";
@@ -10,20 +8,10 @@ import { makeOcrCorpus, ocrExpected } from "../test/fixtures/ocr-corpus.js";
 import { collections, makeCollectionPdf } from "./acervo-ilustrado.js";
 
 type ExpectedQuestion = (typeof ocrExpected)[number];
-type LiteParseInstance = {
-  parse: (buffer: Buffer) => Promise<{ pages: { text: string }[] }>;
-  close: () => void;
-};
-
-const require = createRequire(import.meta.url);
-const liteParseRoot = resolve(process.argv[2] ?? fileURLToPath(new URL("../../../tmp/ocria-eval", import.meta.url)));
-const { LiteParse, models } = require(resolve(liteParseRoot, "node_modules/@llamaindex/liteparse")) as {
-  LiteParse: new (options: object) => LiteParseInstance;
-  models: { list: () => { name: string }[] };
-};
-if (!models.list().some(model => model.name === "ocria-nano")) {
+if (!models.list().some(model => model.name === "ocria-nano" && model.complete)) {
   throw new Error("Baixe o OCRia Nano com lit models pull ocria-nano antes de rodar a comparação.");
 }
+process.env.MENTARY_OCR_ENGINE = "tesseract";
 const parser = new LiteParse({ ocrBackend: "ocria-nano", outputFormat: "text", numWorkers: 1, quiet: true });
 
 async function nanoRead(buffer: Buffer) {

@@ -2,16 +2,18 @@ import type { PositionedText } from "./question-regions.service.js";
 import { createWorker } from "tesseract.js";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { abortable } from "./cancellation.js";
+import { closeOcriaNano, recognizeImageWithOcriaNano } from "./ocria-nano.service.js";
 
 const MAX_OCR_IMAGE_SIDE = 2_400;
 const MAX_UPSCALE = 2;
 
 let workerPromise: ReturnType<typeof createWorker> | undefined;
+let warnedAboutOcriaFallback = false;
 
-async function prepareImageForOcr(image: Buffer): Promise<Buffer> {
+async function prepareImageForOcr(image: Buffer, maxUpscale = MAX_UPSCALE): Promise<Buffer> {
   const raster = await loadImage(image);
   const longestSide = Math.max(raster.width, raster.height);
-  const scale = Math.min(MAX_UPSCALE, MAX_OCR_IMAGE_SIDE / longestSide);
+  const scale = Math.min(maxUpscale, MAX_OCR_IMAGE_SIDE / longestSide);
   if (scale === 1) return image;
 
   const width = Math.round(raster.width * scale);
@@ -71,7 +73,7 @@ function orderOcrBlocks(blocks: OcrBlock[] | null | undefined): string {
   return ordered.join("\n");
 }
 
-async function recognizeImageWithLayout(image: Buffer, signal?: AbortSignal): Promise<{ text: string; lines: PositionedText[] }> {
+async function recognizeImageWithTesseract(image: Buffer, signal?: AbortSignal): Promise<{ text: string; lines: PositionedText[] }> {
   signal?.throwIfAborted();
   workerPromise ??= createWorker("por");
   const current = workerPromise;
@@ -94,5 +96,29 @@ async function recognizeImageWithLayout(image: Buffer, signal?: AbortSignal): Pr
   } finally { signal?.removeEventListener("abort", cancel); }
 }
 
-async function closeOcrWorker(): Promise<void> { const current = workerPromise; workerPromise = undefined; if(current) await (await current).terminate(); }
+async function recognizeImageWithLayout(image: Buffer, signal?: AbortSignal): Promise<{ text: string; lines: PositionedText[] }> {
+  signal?.throwIfAborted();
+  if (process.env.MENTARY_OCR_ENGINE === "ocria-nano") {
+    try {
+      const preparedImage = await abortable(prepareImageForOcr(image, 1), signal);
+      const result = await recognizeImageWithOcriaNano(preparedImage, signal);
+      warnedAboutOcriaFallback = false;
+      return result;
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (!warnedAboutOcriaFallback) {
+        console.warn("OCRia Nano indisponível para esta imagem; usando Tesseract.", error instanceof Error ? error.message : "");
+        warnedAboutOcriaFallback = true;
+      }
+    }
+  }
+  return recognizeImageWithTesseract(image, signal);
+}
+
+async function closeOcrWorker(): Promise<void> {
+  const current = workerPromise;
+  workerPromise = undefined;
+  await closeOcriaNano();
+  if (current) await (await current).terminate();
+}
 export { closeOcrWorker, orderOcrBlocks, prepareImageForOcr, recognizeImageWithLayout };
