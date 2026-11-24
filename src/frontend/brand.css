@@ -10,9 +10,9 @@
 }
 :root {
   font-family:"Montserrat",Arial,sans-serif;
-  --deep-purple:#25186a; --purple:#332080; --electric-blue:#00c2ef;
+  --deep-purple:#25186a; --electric-blue:#00c2ef;
   --lime:#a0e852; --green:#94df49; --ink:#281c52; --muted:#706781;
-  --brand-blue:#1f68dc; --brand-magenta:#d026ec; --brand-orange:#ffa34d;
+  --brand-blue:#1f68dc; --brand-magenta:#d026ec;
   --brand-text:#fefeff; --brand-soft:#d1cbe8; --brand-border:rgb(255 255 255 / 16%);
   --brand-glass:rgb(255 255 255 / 7%); --brand-surface:#3c2c87;
   --chart-correct:#96de48; --chart-incorrect:#ffa34d; --chart-omitted:#8673bc;
@@ -36,7 +36,6 @@ h1,h2 { font-family:"ADLaM Display","Montserrat",sans-serif; font-weight:400; le
 }
 .topbar nav a:hover { background:rgb(255 255 255 / 10%); border-color:#fff; }
 .topbar nav a.active { background:var(--brand-blue); border-color:var(--brand-blue); box-shadow:0 0 22px #2b7fff30; }
-.topbar nav a.active::after { display:none; }
 .demo-toolbar { background:#1c124d; border-color:var(--brand-border); color:var(--brand-soft); }
 .demo-format-options { border-color:var(--brand-border); border-radius:999px; }
 .demo-format-options button { border-radius:999px; }

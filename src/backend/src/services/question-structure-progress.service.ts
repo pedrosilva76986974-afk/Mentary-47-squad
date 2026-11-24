@@ -16,7 +16,7 @@ type Outcome = {
   message: string;
 };
 
-export type StructureProgress = {
+type StructureProgress = {
   status: "queued" | "running" | "completed" | "cancelled" | "failed";
   total: number;
   processed: number;

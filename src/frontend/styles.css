@@ -5,7 +5,6 @@
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   --deep-purple: #2c1c79;
-  --purple: #3823a0;
   --electric-blue: #06c8f3;
   --lime: #79e453;
   --green: #12e847;
@@ -105,8 +104,6 @@ body::before {
 nav { display: flex; align-items: center; gap: 34px; }
 nav a { color: rgb(255 255 255 / 72%); font-size: 11px; font-weight: 800; letter-spacing: 1.2px; text-decoration: none; }
 nav a:hover, nav a.active { color: white; }
-nav a.active { position: relative; }
-nav a.active::after { position: absolute; right: 0; bottom: -12px; left: 0; height: 3px; border-radius: 4px; background: var(--green); content: ""; }
 
 .hero-layout {
   display: grid;
@@ -212,7 +209,6 @@ h2 { margin: 0; font-size: 21px; font-weight: 800; letter-spacing: -0.4px; }
   backdrop-filter: blur(12px);
 }
 
-.review-panel[hidden], .source-preview[hidden] { display: none; }
 .review-heading { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-bottom: 22px; }
 .review-heading h2 { color: white; font-size: 24px; }
 .review-summary { margin: 8px 0 0; color: rgb(255 255 255 / 72%); font-size: 13px; }

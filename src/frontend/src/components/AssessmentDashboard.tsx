@@ -91,7 +91,7 @@ export function AssessmentDashboard({
   onOpenApplication,
 }: {
   onEdit?: () => void;
-  onOpenApplication?: (id: string) => void;
+  onOpenApplication: (id: string) => void;
   detail: AssessmentDetail;
   demo: boolean;
   onCompare: () => void;

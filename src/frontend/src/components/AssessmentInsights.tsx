@@ -126,7 +126,7 @@ export function AssessmentHistory({
 }: {
   detail: AssessmentDetail;
   demo: boolean;
-  onOpen?: (id: string) => void;
+  onOpen: (id: string) => void;
 }) {
   const [timeline, setTimeline] = useState<AssessmentTimeline | null>(null);
   const [revisions, setRevisions] = useState<
@@ -200,7 +200,7 @@ export function AssessmentHistory({
                 <button
                   type="button"
                   aria-current={item.id === detail.id ? "true" : undefined}
-                  onClick={() => onOpen?.(item.id)}
+                  onClick={() => onOpen(item.id)}
                 >
                   <span>
                     {item.appliedAt.split("-").reverse().join("/")} · {item.title}

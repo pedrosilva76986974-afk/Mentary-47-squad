@@ -13,8 +13,8 @@ export function Assessments({
   initialDraft,
   onDraftConsumed,
 }: {
-  initialDraft?: AssessmentInput | null;
-  onDraftConsumed?: () => void;
+  initialDraft: AssessmentInput | null;
+  onDraftConsumed: () => void;
 }) {
   const [editor, setEditor] = useState<{
     initial: AssessmentInput;
@@ -22,7 +22,7 @@ export function Assessments({
     revision?: number;
   } | null>(() => (initialDraft ? { initial: initialDraft } : null));
   useEffect(() => {
-    if (initialDraft) onDraftConsumed?.();
+    if (initialDraft) onDraftConsumed();
   }, [initialDraft, onDraftConsumed]);
   const [editing, setEditing] = useState(false);
   const [filters, setFilters] = useState({ schoolId: "", classId: "", from: "", to: "" });

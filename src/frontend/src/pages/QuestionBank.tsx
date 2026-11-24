@@ -54,7 +54,7 @@ function BankVisual({ url, page }: { url: string; page: number }) {
 export function QuestionBank({
   onCreateAssessment,
 }: {
-  onCreateAssessment?: (input: AssessmentInput) => void;
+  onCreateAssessment: (input: AssessmentInput) => void;
 }) {
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [attempt, setAttempt] = useState(0);
@@ -130,7 +130,7 @@ export function QuestionBank({
       if (controller.signal.aborted) return;
       setSelection(data.questions);
       if (createAssessment) {
-        onCreateAssessment?.(assessmentFromBank(data.questions));
+        onCreateAssessment(assessmentFromBank(data.questions));
         return;
       }
       if (download) {
@@ -217,7 +217,7 @@ export function QuestionBank({
         <div className="bank-selection">
           <button
             type="button"
-            disabled={!selected.length || selectionBusy || !onCreateAssessment}
+            disabled={!selected.length || selectionBusy}
             onClick={() => void loadSelection(false, true)}
           >
             Criar avaliação com seleção

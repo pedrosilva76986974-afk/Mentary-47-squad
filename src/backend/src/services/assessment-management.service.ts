@@ -18,7 +18,7 @@ function validSchool(schoolId: string) {
     throw new DocumentValidationError("Informe a escola com até 200 caracteres.");
 }
 
-export type DashboardConfig = {
+type DashboardConfig = {
   criticalThreshold: number;
   attentionThreshold: number;
   minimumResponses: number;

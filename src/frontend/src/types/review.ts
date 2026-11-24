@@ -44,7 +44,7 @@ export type ReviewUpdate = {
   status?: Question["status"];
 };
 
-export type StructureChange = {
+type StructureChange = {
   beforeRevision?: string;
   question: Question;
 };

@@ -74,7 +74,7 @@ function identifierLabel(method: NonNullable<UploadResult["identification"]>["me
   return "Questões organizadas pelas regras locais";
 }
 
-function App({ active = true, onReviewChange }: { active?: boolean; onReviewChange?: (id: string | undefined) => void }) {
+function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id: string | undefined) => void }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const uploadCancellation = useRef<AbortController | null>(null);
   useEffect(() => () => uploadCancellation.current?.abort(), []);
@@ -82,7 +82,7 @@ function App({ active = true, onReviewChange }: { active?: boolean; onReviewChan
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [result, setResult] = useState<UploadResult | null>(null);
   useEffect(() => {
-    if (result?.origin.id) onReviewChange?.(result.origin.id);
+    if (result?.origin.id) onReviewChange(result.origin.id);
   }, [result?.origin.id, onReviewChange]);
   useEffect(() => {
     if (active) document.title = result ? "Revisar questões | Mentary" : "Envio de documento | Mentary";
@@ -325,7 +325,7 @@ function App({ active = true, onReviewChange }: { active?: boolean; onReviewChan
   }, []);
 
   async function chooseFile(file: File | undefined): Promise<void> {
-    onReviewChange?.(undefined);
+    onReviewChange(undefined);
     setFeedback(null);
     setResult(null);
     if (!file) {
@@ -480,7 +480,7 @@ function App({ active = true, onReviewChange }: { active?: boolean; onReviewChan
     if(!result?.origin.id||deleting||savingQuestion)return;
     setDeleting(true);setDeletionError("");
     try{const id=result.origin.id;const response=await fetch('/documents/'+encodeURIComponent(id),{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({expectedRevisions:result.questions.map(({id,revision})=>({id,revision}))})});await readApiResponse(response);
-      setRemovedExtraction({id,fileName:result.origin.fileName});setConfirmDelete(false);setResult(null);setQuestionDrafts({});setSelectedFile(null);setClassification(null);setShowUpload(false);onReviewChange?.(undefined);notifyQuestionBankChanged();
+      setRemovedExtraction({id,fileName:result.origin.fileName});setConfirmDelete(false);setResult(null);setQuestionDrafts({});setSelectedFile(null);setClassification(null);setShowUpload(false);onReviewChange(undefined);notifyQuestionBankChanged();
       try{localStorage.removeItem(draftStorageKey(id));}catch{}
       setFeedback({kind:'success',message:'Extração excluída. Questões publicadas foram preservadas.'});
     }catch(error){setDeletionError(errorMessage(error));}finally{setDeleting(false);}
