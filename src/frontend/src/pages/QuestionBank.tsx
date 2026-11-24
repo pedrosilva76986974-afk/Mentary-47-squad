@@ -3,6 +3,8 @@ import { assessmentFromBank } from "../utils/assessment-from-bank.js";
 import { subscribeToBankUpdates } from "../utils/bank-updates.js";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { SiteHeader } from "../components/SiteHeader.js";
+import { QuestionIllustrations } from "../components/QuestionIllustrations.js";
+import { questionIllustrations, type IllustrationSource } from "../utils/question-illustrations.js";
 import { readApiResponse } from "../utils/api-response.js";
 type BankQuestion = {
   id: string;
@@ -17,15 +19,10 @@ type BankQuestion = {
     bnccSkills?: string[];
     difficulty?: string;
   };
-  sources: Array<{
-    documentId: string;
+  sources: Array<IllustrationSource & {
     origin: { fileName: string };
     pageStart: number | null;
     pageEnd: number | null;
-    visualReferences?: Array<{
-      page: number;
-      region?: { x: number; y: number; width: number; height: number };
-    }>;
   }>;
 };
 type Result = { questions: BankQuestion[]; total: number; pages: number };
@@ -37,20 +34,6 @@ const fields = [
   { key: "bncc", label: "Habilidade BNCC" },
   { key: "descriptor", label: "Descritor" },
 ];
-function BankVisual({ url, page }: { url: string; page: number }) {
-  const [failed, setFailed] = useState(false);
-  return failed ? (
-    <p>Prévia indisponível. Consulte a origem.</p>
-  ) : (
-    <img
-      className="bank-visual"
-      src={url}
-      alt={"Elemento visual vinculado, página " + page}
-      loading="lazy"
-      onError={() => setFailed(true)}
-    />
-  );
-}
 export function QuestionBank({
   onCreateAssessment,
 }: {
@@ -291,6 +274,7 @@ export function QuestionBank({
                 .join(" · ") || "Metadados não informados"}
             </p>
             <p className="question-text">{question.prompt}</p>
+            <QuestionIllustrations figures={questionIllustrations(question.sources)} imageClassName="bank-visual" />
             <ul className="question-alternatives">
               {question.alternatives.map((a, i) => (
                 <li key={i}>
@@ -325,15 +309,6 @@ export function QuestionBank({
                       : `Página ${source.pageStart}${source.pageEnd !== source.pageStart ? `–${source.pageEnd}` : ""}`}{" "}
                     · <a href={`/?review=${source.documentId}`}>Consultar revisão</a>
                   </p>
-                  {source.visualReferences
-                    ?.filter((ref) => ref.region)
-                    .map((ref, j) => (
-                      <BankVisual
-                        key={`${source.documentId}-${ref.page}-${JSON.stringify(ref.region)}-${j}`}
-                        page={ref.page}
-                        url={`/documents/${source.documentId}/preview?${new URLSearchParams({ page: String(ref.page), ...Object.fromEntries(Object.entries(ref.region!).map(([k, v]) => [k, String(v)])) })}`}
-                      />
-                    ))}
                 </div>
               ))}
               <p className="editor-help">
@@ -366,7 +341,10 @@ export function QuestionBank({
             <h2>Sua seleção</h2>
             <ol>
               {selection.map((q) => (
-                <li key={q.id}>{q.prompt}</li>
+                <li key={q.id}>
+                  {q.prompt}
+                  <QuestionIllustrations figures={questionIllustrations(q.sources)} />
+                </li>
               ))}
             </ol>
           </section>
