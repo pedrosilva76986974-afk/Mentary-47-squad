@@ -1,0 +1,308 @@
+[
+  {
+    "sample": "PNG",
+    "mentary": {
+      "ms": 521,
+      "detected": 2,
+      "expected": 2,
+      "complete": 2,
+      "mismatches": []
+    },
+    "nano": {
+      "ms": 217,
+      "detected": 2,
+      "expected": 2,
+      "complete": 2,
+      "mismatches": []
+    },
+    "selectiveNano": {
+      "ms": 235,
+      "detected": 2,
+      "expected": 2,
+      "complete": 2,
+      "mismatches": []
+    }
+  },
+  {
+    "sample": "JPEG",
+    "mentary": {
+      "ms": 504,
+      "detected": 2,
+      "expected": 2,
+      "complete": 2,
+      "mismatches": []
+    },
+    "nano": {
+      "ms": 188,
+      "detected": 2,
+      "expected": 2,
+      "complete": 2,
+      "mismatches": []
+    },
+    "selectiveNano": {
+      "ms": 185,
+      "detected": 2,
+      "expected": 2,
+      "complete": 2,
+      "mismatches": []
+    }
+  },
+  {
+    "sample": "PDF escaneado",
+    "mentary": {
+      "ms": 574,
+      "detected": 2,
+      "expected": 2,
+      "complete": 2,
+      "mismatches": []
+    },
+    "nano": {
+      "ms": 196,
+      "detected": 2,
+      "expected": 2,
+      "complete": 2,
+      "mismatches": []
+    },
+    "selectiveNano": {
+      "ms": 303,
+      "detected": 2,
+      "expected": 2,
+      "complete": 2,
+      "mismatches": []
+    }
+  },
+  {
+    "sample": "Acervo em duas colunas (digital)",
+    "mentary": {
+      "ms": 56,
+      "detected": 20,
+      "expected": 20,
+      "complete": 20,
+      "mismatches": []
+    },
+    "nano": {
+      "ms": 1949,
+      "detected": 20,
+      "expected": 20,
+      "complete": 0,
+      "mismatches": [
+        {
+          "number": 1,
+          "found": true,
+          "prompt": false,
+          "alternatives": false,
+          "answerKey": false
+        },
+        {
+          "number": 2,
+          "found": true,
+          "prompt": false,
+          "alternatives": false,
+          "answerKey": true
+        },
+        {
+          "number": 3,
+          "found": true,
+          "prompt": false,
+          "alternatives": false,
+          "answerKey": false
+        },
+        {
+          "number": 4,
+          "found": true,
+          "prompt": false,
+          "alternatives": false,
+          "answerKey": true
+        },
+        {
+          "number": 5,
+          "found": true,
+          "prompt": false,
+          "alternatives": false,
+          "answerKey": false
+        },
+        {
+          "number": 6,
+          "found": true,
+          "prompt": false,
+          "alternatives": false,
+          "answerKey": true
+        },
+        {
+          "number": 7,
+          "found": true,
+          "prompt": false,
+          "alternatives": false,
+          "answerKey": false
+        },
+        {
+          "number": 8,
+          "found": true,
+          "prompt": false,
+          "alternatives": false,
+          "answerKey": true
+        },
+        {
+          "number": 9,
+          "found": true,
+          "prompt": false,
+          "alternatives": false,
+          "answerKey": false
+        },
+        {
+          "number": 10,
+          "found": true,
+          "prompt": false,
+          "alternatives": false,
+          "answerKey": true
+        },
+        {
+          "number": 11,
+          "found": true,
+          "prompt": false,
+          "alternatives": false,
+          "answerKey": false
+        },
+        {
+          "number": 12,
+          "found": true,
+          "prompt": false,
+          "alternatives": false,
+          "answerKey": true
+        },
+        {
+          "number": 13,
+          "found": true,
+          "prompt": false,
+          "alternatives": false,
+          "answerKey": false
+        },
+        {
+          "number": 14,
+          "found": true,
+          "prompt": false,
+          "alternatives": false,
+          "answerKey": true
+        },
+        {
+          "number": 15,
+          "found": true,
+          "prompt": false,
+          "alternatives": false,
+          "answerKey": false
+        },
+        {
+          "number": 16,
+          "found": true,
+          "prompt": false,
+          "alternatives": false,
+          "answerKey": true
+        },
+        {
+          "number": 17,
+          "found": true,
+          "prompt": false,
+          "alternatives": false,
+          "answerKey": false
+        },
+        {
+          "number": 18,
+          "found": true,
+          "prompt": false,
+          "alternatives": false,
+          "answerKey": true
+        },
+        {
+          "number": 19,
+          "found": true,
+          "prompt": false,
+          "alternatives": false,
+          "answerKey": false
+        },
+        {
+          "number": 20,
+          "found": true,
+          "prompt": false,
+          "alternatives": false,
+          "answerKey": true
+        }
+      ]
+    },
+    "selectiveNano": {
+      "ms": 54,
+      "detected": 20,
+      "expected": 20,
+      "complete": 20,
+      "mismatches": []
+    }
+  },
+  {
+    "sample": "Acervo em duas colunas (rasterizado)",
+    "mentary": {
+      "ms": 992,
+      "detected": 2,
+      "expected": 2,
+      "complete": 0,
+      "mismatches": [
+        {
+          "number": 1,
+          "found": true,
+          "prompt": false,
+          "alternatives": false,
+          "answerKey": false
+        },
+        {
+          "number": 2,
+          "found": true,
+          "prompt": false,
+          "alternatives": false,
+          "answerKey": true
+        }
+      ]
+    },
+    "nano": {
+      "ms": 272,
+      "detected": 2,
+      "expected": 2,
+      "complete": 0,
+      "mismatches": [
+        {
+          "number": 1,
+          "found": true,
+          "prompt": false,
+          "alternatives": false,
+          "answerKey": false
+        },
+        {
+          "number": 2,
+          "found": true,
+          "prompt": false,
+          "alternatives": false,
+          "answerKey": true
+        }
+      ]
+    },
+    "selectiveNano": {
+      "ms": 478,
+      "detected": 2,
+      "expected": 2,
+      "complete": 0,
+      "mismatches": [
+        {
+          "number": 1,
+          "found": true,
+          "prompt": false,
+          "alternatives": false,
+          "answerKey": false
+        },
+        {
+          "number": 2,
+          "found": true,
+          "prompt": false,
+          "alternatives": false,
+          "answerKey": true
+        }
+      ]
+    }
+  }
+]

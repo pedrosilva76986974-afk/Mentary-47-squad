@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { applyPrintedAnswerKey } from "../src/services/answer-key.service.js";
+import { applyPrintedAnswerKey, isPrintedAnswerKeyPage } from "../src/services/answer-key.service.js";
 import type { ParsedQuestion } from "../src/services/question-parser.service.js";
 
 const question: ParsedQuestion = {
@@ -80,4 +80,22 @@ test("answer key reads compact Q-number entries from a generated worksheet", () 
   assert.equal(first?.answerKey, "C");
   assert.equal(second?.answerKey, "B");
   assert.equal(ninth?.answerKey, "A");
+});
+
+test("official tables distinguish English and Spanish even when columns share a line", () => {
+  const table = "GABARITO\nQUESTÃO | QUESTÃO GABARITO\nINGLÊS ESPANHOL\n1 | C | A | 46 | B\n47 | C\n48 | A";
+  assert.ok(isPrintedAnswerKeyPage(table));
+  const input = [
+    { ...question, number: 1 },
+    { ...question, number: 1, pageStart: 2, pageEnd: 2 },
+    { ...question, number: 1, pageStart: 3, pageEnd: 3 },
+    { ...question, number: 46 },
+  ];
+  const keys = applyPrintedAnswerKey(input, [
+    "Questões de 01 a 05 (opção inglês)\nQUESTÃO 01",
+    "Questões de 01 a 05 (opção espanhol)\nQUESTÃO 01",
+    "Texto sem indicação da questão",
+    table,
+  ]);
+  assert.deepEqual(keys.map(item => item.answerKey), ["C", "A", undefined, "B"]);
 });

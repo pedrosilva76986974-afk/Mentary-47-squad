@@ -1,4 +1,8 @@
 import { regionMatchesQuestion } from "./question-regions.service.js";
+import { createHash } from "node:crypto";
+import { ReviewConflictError } from "./review-conflict.js";
+import { hasAlternativeLabelGaps } from "./question-alternatives.service.js";
+import { withDocumentLock } from "./document-lock.service.js";
 import { validateRegion } from "./source-preview.service.js";
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -17,6 +21,7 @@ import {
 } from "./postgres-review.service.js";
 
 type ReviewQuestion = ParsedQuestion & {
+  revision?: string;
   id: string;
   status: "pending_review" | "approved" | "rejected";
   answerKey?: string | null;
@@ -38,11 +43,12 @@ type ReviewQuestion = ParsedQuestion & {
 
 type ReviewQuestionUpdate = Partial<Pick<ReviewQuestion,
   "prompt" | "answerKey" | "alternatives" | "status" | "pedagogy" | "reviewedBy" | "pageStart" | "pageEnd" | "visualReferences"
->>;
+>> & { expectedRevision?: string };
 
 type PedagogyMetadata = NonNullable<ReviewQuestion["pedagogy"]>;
 
 type ReviewResult = {
+  deletedAt?: string | null;
   documentId: string;
   status: "pending_review" | "no_questions";
   message: string;
@@ -67,6 +73,12 @@ function reviewDirectory(): string {
   return process.env.MENTARY_REVIEW_DIRECTORY ?? resolve(process.cwd(), "uploads", "reviews");
 }
 
+function canonicalContent(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalContent);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).filter(([key, item]) => key !== "revision" && item !== undefined).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, canonicalContent(item)]));
+  return value;
+}
+
 function normalizeReviewResult(review: ReviewResult): ReviewResult {
   review.questions = review.questions.map((question) => {
     delete (question as ReviewQuestion & { answer?: unknown }).answer;
@@ -75,7 +87,8 @@ function normalizeReviewResult(review: ReviewResult): ReviewResult {
     const missingComponents = new Set(question.missingComponents ?? []);
     if (question.prompt?.trim()) missingComponents.delete("prompt");
     else missingComponents.add("prompt");
-    if ((question.alternatives?.length ?? 0) >= 2 && question.alternatives!.every(a=>a.label.trim()&&a.text.trim()) && new Set(question.alternatives!.map(a=>a.label.trim().toUpperCase())).size===question.alternatives!.length) missingComponents.delete("alternatives");
+    if ((question.alternatives?.length ?? 0) >= 2 && question.alternatives!.every(a=>a.label.trim()&&a.text.trim()) && new Set(question.alternatives!.map(a=>a.label.trim().toUpperCase())).size===question.alternatives!.length
+      && (question.status === "approved" || !hasAlternativeLabelGaps(question.alternatives!))) missingComponents.delete("alternatives");
     else missingComponents.add("alternatives");
     const answerKey = question.answerKey?.trim().toLocaleUpperCase("pt-BR");
     if (answerKey && question.alternatives?.some((alternative) => alternative.label.trim().toLocaleUpperCase("pt-BR") === answerKey)) {
@@ -84,6 +97,7 @@ function normalizeReviewResult(review: ReviewResult): ReviewResult {
       missingComponents.add("answer");
     }
     question.missingComponents = [...missingComponents];
+    question.revision = createHash("sha256").update(JSON.stringify(canonicalContent({ id: question.id, prompt: question.prompt ?? question.text, alternatives: question.alternatives ?? [], answerKey: question.answerKey ?? null, pedagogy: question.pedagogy ?? {}, reviewedBy: question.reviewedBy ?? "", status: question.status, pageStart: question.pageStart, pageEnd: question.pageEnd, visualReferences: question.visualReferences ?? [] }))).digest("hex");
     return question;
   });
   return review;
@@ -103,13 +117,26 @@ async function saveReviewResult(
   const matchedRegions = (extraction.questionRegions ?? []).filter(region => parsedQuestions.some(question =>
     question.pageStart !== null && question.pageEnd !== null && region.page >= question.pageStart && region.page <= question.pageEnd && regionMatchesQuestion(region,question)));
   const questions: ReviewQuestion[] = parsedQuestions.map((question, index) => {
-    const visualReferences = findQuestionVisualReferences(question, extraction.visualPages).map(reference => {
-      const regions = matchedRegions.filter(region => region.page === reference.page && regionMatchesQuestion(region, question));
-      if (regions.length !== 1) return { ...reference, association: "unconfirmed" as const };
+    const visualReferences = findQuestionVisualReferences(question, extraction.visualPages).flatMap<VisualPageReference>(reference => {
+      const pageRegions = matchedRegions.filter(region => region.page === reference.page);
+      const regions = pageRegions.filter(region => regionMatchesQuestion(region, question));
+      if (reference.region) {
+        const visual = reference.region;
+        const owners = pageRegions.filter(({ region }) =>
+          visual.x >= region.x && visual.y >= region.y
+          && visual.x + visual.width <= region.x + region.width + 0.000001
+          && visual.y + visual.height <= region.y + region.height + 0.000001);
+        if (owners.length === 1 && regions.length === 1) {
+          return owners[0] === regions[0] ? [{ ...reference, association: "automatic" as const }] : [];
+        }
+        if (owners.length === 1 && regions.length === 0) return [];
+        return [{ ...reference, association: "unconfirmed" as const }];
+      }
+      if (regions.length !== 1 || reference.extractionWarning) return { ...reference, association: "unconfirmed" as const };
       const current = regions[0]!;
-      const next = matchedRegions.filter(candidate => candidate.page === current.page && candidate.region.x === current.region.x && candidate.region.y > current.region.y + .005).sort((a,b)=>a.region.y-b.region.y)[0];
+      const next = pageRegions.filter(candidate => candidate.region.x === current.region.x && candidate.region.y > current.region.y + .005).sort((a,b)=>a.region.y-b.region.y)[0];
       return { ...reference, region: { ...current.region, height: (next?.region.y ?? 1) - current.region.y }, association: "automatic" as const };
-    });
+    }).sort((first, second) => Number(second.association === "automatic") - Number(first.association === "automatic"));
     return {
       ...question,
       id: `${origin.id}-q${index + 1}`,
@@ -133,6 +160,7 @@ async function saveReviewResult(
     questions,
   };
 
+  normalizeReviewResult(result);
   if (isDatabaseConfigured()) {
     await initializeDatabase();
     await saveReviewResultToDatabase(result);
@@ -148,16 +176,17 @@ async function saveReviewResult(
   return result;
 }
 
-async function getReviewResult(documentId: string): Promise<ReviewResult | undefined> {
+async function getReviewResult(documentId: string, includeDeleted = false): Promise<ReviewResult | undefined> {
   if (!/^[\da-f-]{36}$/i.test(documentId)) return undefined;
   if (isDatabaseConfigured()) {
     await initializeDatabase();
     const storedReview = await getReviewResultFromDatabase(documentId);
-    if (storedReview) return normalizeReviewResult(storedReview);
+    if (storedReview) return storedReview.deletedAt && !includeDeleted ? undefined : normalizeReviewResult(storedReview);
   }
   try {
     const content = await readFile(resolve(reviewDirectory(), `${documentId}.json`), "utf8");
     const review = normalizeReviewResult(JSON.parse(content) as ReviewResult);
+    if (review.deletedAt && !includeDeleted) return undefined;
     if (isDatabaseConfigured()) await importLegacyReviewResult(review);
     return review;
   } catch (error) {
@@ -172,6 +201,14 @@ async function updateReviewQuestion(
   questionId: string,
   update: ReviewQuestionUpdate,
 ): Promise<ReviewResult | undefined> {
+  return withDocumentLock(documentId, () => updateReviewQuestionUnlocked(documentId, questionId, update));
+}
+
+async function updateReviewQuestionUnlocked(
+  documentId: string,
+  questionId: string,
+  update: ReviewQuestionUpdate,
+): Promise<ReviewResult | undefined> {
   const review = await getReviewResult(documentId);
   if (!review) return undefined;
   const questionIndex = review.questions.findIndex((question) => question.id === questionId);
@@ -181,6 +218,7 @@ async function updateReviewQuestion(
   }
 
   const question = { ...review.questions[questionIndex]! };
+  if (update.expectedRevision !== undefined && update.expectedRevision !== question.revision) throw new ReviewConflictError();
   if ("pageStart" in update || "pageEnd" in update) {
     const start = update.pageStart, end = update.pageEnd;
     if (!(start === null && end === null) && (!Number.isInteger(start) || !Number.isInteger(end) || Number(start) < 1 || Number(end) < Number(start) || Number(end) > review.pages)) throw new DocumentValidationError("Informe as duas páginas válidas ou marque a página como desconhecida.");
@@ -191,7 +229,14 @@ async function updateReviewQuestion(
     question.visualReferences = update.visualReferences.map(value => {
       if (!value || !Number.isInteger(value.page) || value.page < 1 || value.page > review.pages || !["image","graphic"].includes(value.kind)) throw new DocumentValidationError("Página do elemento visual inválida.");
       if (value.region) validateRegion(value.region);
-      return { page: value.page, kind: value.kind, ...(value.region ? { region: value.region } : {}), association: "manual" as const };
+      const original = question.visualReferences?.find(reference => reference.page === value.page
+        && reference.kind === value.kind && JSON.stringify(reference.region ?? null) === JSON.stringify(value.region ?? null));
+      const confirmed = value.association === "manual" && Boolean(value.region);
+      return {
+        page: value.page, kind: value.kind, ...(value.region ? { region: value.region } : {}),
+        association: confirmed || !original ? "manual" as const : original.association ?? "unconfirmed" as const,
+        ...(!confirmed && original?.extractionWarning ? { extractionWarning: original.extractionWarning } : {}),
+      };
     });
   }
 
@@ -279,19 +324,8 @@ async function updateReviewQuestion(
     question.pedagogy = pedagogy;
   }
 
-  const missingComponents = new Set(question.missingComponents ?? []);
-  if (question.prompt?.trim()) missingComponents.delete("prompt");
-  else missingComponents.add("prompt");
-  if ((question.alternatives?.length ?? 0) < 2) missingComponents.add("alternatives");
-  else missingComponents.delete("alternatives");
-  const normalizedAnswerKey = question.answerKey?.trim().toLocaleUpperCase("pt-BR");
-  const hasValidAnswerKey = Boolean(normalizedAnswerKey
-    && question.alternatives?.some((alternative) => alternative.label.trim().toLocaleUpperCase("pt-BR") === normalizedAnswerKey));
-  if (hasValidAnswerKey) missingComponents.delete("answer");
-  else missingComponents.add("answer");
-  question.missingComponents = [...missingComponents];
-
   review.questions[questionIndex] = question;
+  normalizeReviewResult(review);
   if (isDatabaseConfigured()) {
     await saveReviewResultToDatabase(review);
   } else {
@@ -301,6 +335,74 @@ async function updateReviewQuestion(
     await rename(temporaryPath, filePath);
   }
   return review;
+}
+
+export async function mergePageStructure(
+  documentId: string,
+  page: number,
+  proposals: ParsedQuestion[],
+  originalRevisions: ReadonlyMap<string, string | undefined>,
+  visuals: VisualPageReference[],
+  signal: AbortSignal,
+): Promise<{ beforeRevision?: string; question: ReviewQuestion }[]> {
+  return withDocumentLock(documentId, async () => {
+    signal.throwIfAborted();
+    const review = await getReviewResult(documentId);
+    if (!review || page < 1 || page > review.pages) return [];
+
+    let nextId = Math.max(0, ...review.questions.map(question => Number(/-q(\d+)$/.exec(question.id)?.[1]) || 0));
+    const changes: { beforeRevision?: string; question: ReviewQuestion }[] = [];
+    for (const proposal of proposals) {
+      const sameNumber = review.questions.filter(question => question.number === proposal.number);
+      const onPage = sameNumber.filter(question => question.pageStart === page);
+      const current = onPage[0];
+      if (onPage.length > 1 || (current && current.pageEnd !== page)) continue;
+      if (current) {
+        if (current.status !== "pending_review" || !current.revision || originalRevisions.get(current.id) !== current.revision) continue;
+        const before = current.alternatives ?? [];
+        const after = proposal.alternatives ?? [];
+        if (before.length >= after.length && new Set(before.map(option => option.label)).size === before.length) continue;
+        const updated = {
+          ...current,
+          prompt: proposal.prompt,
+          alternatives: proposal.alternatives,
+          answerKey: current.answerKey ?? proposal.answerKey,
+        };
+        review.questions[review.questions.indexOf(current)] = updated;
+        changes.push({ beforeRevision: current.revision, question: updated });
+        continue;
+      }
+
+      // A numbered item may be the continuation of one saved on another page.
+      if (proposal.number !== null && sameNumber.length > 0) continue;
+      const created: ReviewQuestion = {
+        ...proposal,
+        id: `${documentId}-q${++nextId}`,
+        status: "pending_review",
+        visualReferences: findQuestionVisualReferences(proposal, visuals).map(reference => ({
+          ...reference, association: "unconfirmed",
+        })),
+      };
+      review.questions.push(created);
+      changes.push({ question: created });
+    }
+    if (!changes.length) return changes;
+    review.questions.sort((left, right) => (left.pageStart ?? Infinity) - (right.pageStart ?? Infinity)
+      || (left.number ?? Infinity) - (right.number ?? Infinity));
+    review.status = "pending_review";
+    review.message = `${review.questions.length} questão(ões) foram identificadas e aguardam revisão.`;
+    signal.throwIfAborted();
+    normalizeReviewResult(review);
+    if (isDatabaseConfigured()) {
+      await saveReviewResultToDatabase(review);
+    } else {
+      const path = resolve(reviewDirectory(), `${documentId}.json`);
+      const temporaryPath = `${path}.tmp`;
+      await writeFile(temporaryPath, JSON.stringify(review, null, 2), "utf8");
+      await rename(temporaryPath, path);
+    }
+    return changes;
+  });
 }
 
 async function migrateLegacyReviewFiles(): Promise<number> {
@@ -317,7 +419,7 @@ async function migrateLegacyReviewFiles(): Promise<number> {
   for (const fileName of fileNames.filter((name) => /^[\da-f-]{36}\.json$/i.test(name))) {
     const content = await readFile(resolve(reviewDirectory(), fileName), "utf8");
     const review = normalizeReviewResult(JSON.parse(content) as ReviewResult);
-    if (await importLegacyReviewResult(review)) importedCount += 1;
+    if (!review.deletedAt && await importLegacyReviewResult(review)) importedCount += 1;
   }
   return importedCount;
 }
@@ -330,4 +432,4 @@ async function removeReviewResult(documentId: string): Promise<void> {
 }
 
 export { findQuestionVisualReferences, getReviewResult, migrateLegacyReviewFiles, removeReviewResult, saveReviewResult, updateReviewQuestion };
-export type { ReviewQuestion, ReviewQuestionUpdate, ReviewResult };
+export type { ReviewQuestion, ReviewResult };

@@ -1,3 +1,5 @@
+import { detectVisualReferences } from "./visual-detection.service.js";
+import { assertRenderSize } from "./canvas-limits.service.js";
 import { locateQuestionRegions, type QuestionRegion, type PositionedText } from "./question-regions.service.js";
 import type { Region } from "./source-preview.service.js";
 import { createCanvas } from "@napi-rs/canvas";
@@ -5,6 +7,8 @@ import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import { MAX_PDF_PAGES, standardFontDataUrl } from "./pdf-config.js";
 import { recognizeImageWithLayout } from "./ocr.service.js";
 import { abortable } from "./cancellation.js";
+import { classifyQuestionLine } from "./question-line-classifier.service.js";
+import { startsPrintedAnswerKey } from "./answer-key.service.js";
 
 const MIN_DIGITAL_TEXT_LENGTH = 40;
 
@@ -17,13 +21,14 @@ type ExtractionResult = {
   questionRegions?: QuestionRegion[];
 };
 
-type VisualPageReference = { page: number; kind: "image" | "graphic"; region?: Region; association?: "automatic" | "manual" | "unconfirmed" };
+type VisualPageReference = { page: number; kind: "image" | "graphic"; region?: Region; association?: "automatic" | "manual" | "unconfirmed"; extractionWarning?: string };
 
 type ImageRecognizer = (image: Buffer, signal?: AbortSignal) => Promise<string | { text: string; lines: PositionedText[] }>;
 
-type PdfTextItem = { str: string; hasEOL?: boolean; transform?: number[]; width?: number; height?: number };
+type PdfTextItem = { str: string; hasEOL?: boolean; transform?: number[]; width?: number; height?: number; fontName?: string };
 type PositionedLine = { text: string; y: number; left: number; right: number };
-type PageTextContent = { items: unknown[]; width: number; height: number; yMin: number };
+type PageTextContent = { items: unknown[]; width: number; height: number; xMin: number; yMin: number };
+type QuestionPageLayout = { columnSplit?: number; choiceMarkers: Set<unknown> };
 
 function artifactKey(text: string): string {
   return text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("pt-BR")
@@ -41,6 +46,7 @@ function findRepeatedPageArtifacts(pages: PageTextContent[]): Set<string> {
       const y = textItem.transform?.[5];
       const text = textItem.str.trim();
       if (!text || y === undefined || (y > yMin + height * 0.12 && y < yMin + height * 0.88)) continue;
+      if (classifyQuestionLine(text).kind !== "other" || startsPrintedAnswerKey(text)) continue;
       const key = artifactKey(text);
       if (key.length >= 12) keys.add(key);
     }
@@ -74,8 +80,57 @@ function isRepeatedWatermark(text: string, height: number): boolean {
   return Boolean(repeated && repeated.length >= 24);
 }
 
-function getPositionedLines(items: unknown[], pageWidth: number, repeatedArtifacts: Set<string>): PositionedLine[] {
-  const decorativeBadges = findDecorativeBadgeItems(items, pageWidth);
+function questionPageLayout(items: unknown[], pageWidth: number): QuestionPageLayout {
+  const positioned = items.flatMap(item => {
+    if (typeof item !== "object" || item === null || !("str" in item)) return [];
+    const textItem = item as PdfTextItem;
+    const x = textItem.transform?.[4];
+    const y = textItem.transform?.[5];
+    if (x === undefined || y === undefined) return [];
+    return [{ item, x, y, text: textItem.str.trim(), width: Math.abs(textItem.width ?? 0), font: textItem.fontName }];
+  });
+  const anchors = positioned.filter(part => part.width < pageWidth * 0.2 && classifyQuestionLine(part.text).kind === "explicit-label");
+  const left = Math.min(...anchors.map(part => part.x));
+  const right = Math.min(...anchors.filter(part => part.x >= Math.max(pageWidth * 0.43, left + pageWidth * 0.28)).map(part => part.x));
+  const split = right - pageWidth * 0.01;
+  const isTwoColumn = Number.isFinite(split)
+    && positioned.filter(part => part.text && part.x + part.width <= split).length >= 3
+    && positioned.filter(part => part.text && part.x >= split).length >= 3;
+
+  // A PDF can draw the option label and its text in different fonts. A whole
+  // A–E run at a question margin distinguishes these glyphs from text initials.
+  const markersByMargin = new Map<string, typeof positioned>();
+  const margins = [...new Set(anchors.map(part => Math.round(part.x)))];
+  for (const part of positioned) {
+    const margin = margins.find(x => Math.abs(part.x - x) < 2);
+    if (margin === undefined || !/^[A-E]$/.test(part.text)) continue;
+    const key = `${margin}:${part.font ?? ""}`;
+    const markers = markersByMargin.get(key) ?? [];
+    markers.push(part);
+    markersByMargin.set(key, markers);
+  }
+  const labels = "ABCDE";
+  const choiceMarkers = new Set<unknown>();
+  for (const markers of markersByMargin.values()) {
+    let sequence: typeof positioned = [];
+    for (const marker of markers.sort((first, second) => second.y - first.y)) {
+      if (marker.text === "A") sequence = [];
+      if (marker.text !== labels[sequence.length]) {
+        sequence = [];
+        continue;
+      }
+      sequence.push(marker);
+      if (sequence.length === labels.length) {
+        for (const option of sequence) choiceMarkers.add(option.item);
+        sequence = [];
+      }
+    }
+  }
+  return { columnSplit: isTwoColumn ? split : undefined, choiceMarkers };
+}
+
+function getPositionedLines(items: unknown[], pageWidth: number, repeatedArtifacts: Set<string>, layout: QuestionPageLayout): PositionedLine[] {
+  const decorativeBadges = layout.columnSplit === undefined ? findDecorativeBadgeItems(items, pageWidth) : new Set<unknown>();
   const positionedItems = items.flatMap((item): Array<{ text: string; x: number; y: number; width: number; height: number }> => {
     if (decorativeBadges.has(item)) return [];
     if (typeof item !== "object" || item === null || !("str" in item)) return [];
@@ -86,8 +141,8 @@ function getPositionedLines(items: unknown[], pageWidth: number, repeatedArtifac
     const height = Math.abs(textItem.height ?? textItem.transform?.[3] ?? 0);
     const width = Math.abs(textItem.width ?? 0);
     if (!text || x === undefined || y === undefined || isRepeatedWatermark(text, height)) return [];
-    if (repeatedArtifacts.has(artifactKey(text))) return [];
-    return [{ text, x, y, width, height }];
+    if (repeatedArtifacts.has(artifactKey(text)) && classifyQuestionLine(text).kind === "other") return [];
+    return [{ text: layout.choiceMarkers.has(item) ? `${text})` : text, x, y, width, height }];
   }).sort((left, right) => right.y - left.y || left.x - right.x);
 
   const rows: Array<typeof positionedItems> = [];
@@ -118,7 +173,9 @@ function getPositionedLines(items: unknown[], pageWidth: number, repeatedArtifac
     for (const item of row) {
       const previous = parts.at(-1);
       const gap = previous ? item.x - (previous.x + previous.width) : 0;
-      if (previous && gap > pageWidth * 0.08) flushPart();
+      const split = layout.columnSplit;
+      const crossesGutter = split !== undefined && previous && previous.x + previous.width <= split && item.x >= split;
+      if (previous && (gap > pageWidth * 0.08 || crossesGutter)) flushPart();
       parts.push(item);
     }
     flushPart();
@@ -127,19 +184,19 @@ function getPositionedLines(items: unknown[], pageWidth: number, repeatedArtifac
 }
 
 function findColumnSplit(lines: PositionedLine[], pageWidth: number): number | undefined {
-  const candidates = lines.filter((line) => line.right - line.left < pageWidth * 0.72)
-    .map((line) => (line.left + line.right) / 2).sort((left, right) => left - right);
+  const narrowLines = lines.filter((line) => line.right - line.left < pageWidth * 0.72);
+  const candidates = [...new Set(narrowLines.flatMap(({ left, right }) => [left, right]))]
+    .sort((left, right) => left - right);
   let best: { split: number; gap: number } | undefined;
   for (let index = 1; index < candidates.length; index += 1) {
     const left = candidates[index - 1]!;
     const right = candidates[index]!;
     const gap = right - left;
-    if (gap < pageWidth * 0.1) continue;
+    if (gap < pageWidth * 0.075) continue;
     const split = (left + right) / 2;
-    const narrowLines = lines.filter((line) => line.right - line.left < pageWidth * 0.72);
-    const leftCount = narrowLines.filter((line) => (line.left + line.right) / 2 < split).length;
-    const rightCount = narrowLines.length - leftCount;
-    const crossing = narrowLines.filter((line) => line.left < split && line.right > split).length;
+    const leftCount = narrowLines.filter((line) => line.right <= split).length;
+    const rightCount = narrowLines.filter((line) => line.left >= split).length;
+    const crossing = narrowLines.length - leftCount - rightCount;
     if (leftCount < 3 || rightCount < 3 || crossing > Math.max(1, Math.floor(narrowLines.length * 0.08))) continue;
     if (!best || gap > best.gap) best = { split, gap };
   }
@@ -153,8 +210,8 @@ function reconstructColumnOrder(lines: PositionedLine[], split: number, pageWidt
   const ordered: string[] = [];
   let upperY = Number.POSITIVE_INFINITY;
   const appendBand = (lowerY: number): void => {
-    ordered.push(...leftLines.filter((line) => line.y < upperY && line.y > lowerY).sort((a, b) => b.y - a.y).map((line) => line.text));
-    ordered.push(...rightLines.filter((line) => line.y < upperY && line.y > lowerY).sort((a, b) => b.y - a.y).map((line) => line.text));
+    ordered.push(...leftLines.filter((line) => line.y < upperY && line.y >= lowerY).sort((a, b) => b.y - a.y).map((line) => line.text));
+    ordered.push(...rightLines.filter((line) => line.y < upperY && line.y >= lowerY).sort((a, b) => b.y - a.y).map((line) => line.text));
   };
   for (const divider of dividers.sort((left, right) => right.y - left.y)) {
     appendBand(divider.y);
@@ -176,8 +233,9 @@ function groupAlignedRows(lines: PositionedLine[]): PositionedLine[][] {
   return rows;
 }
 
-function groupPageText(items: unknown[], pageWidth: number, repeatedArtifacts = new Set<string>()): string {
-  const lines = getPositionedLines(items, pageWidth, repeatedArtifacts);
+function groupPageText(items: unknown[], pageWidth: number, repeatedArtifacts = new Set<string>(), layout = questionPageLayout(items, pageWidth)): string {
+  const lines = getPositionedLines(items, pageWidth, repeatedArtifacts, layout);
+  if (layout.columnSplit !== undefined) return reconstructColumnOrder(lines, layout.columnSplit, pageWidth).join("\n");
   const alignedRows = groupAlignedRows(lines);
   const gridRows = alignedRows.filter((row) => {
     const columns = row.slice().sort((left, right) => left.left - right.left);
@@ -201,22 +259,6 @@ function hasBrokenTextLayer(text: string): boolean {
   return replacementCharacters >= 2 || suspiciousSequences >= 1;
 }
 
-async function detectPageVisuals(page: pdfjs.PDFPageProxy): Promise<VisualPageReference["kind"] | undefined> {
-  const { fnArray } = await page.getOperatorList();
-  const imageOperators = new Set<number>([
-    pdfjs.OPS.paintImageXObject,
-    pdfjs.OPS.paintImageXObjectRepeat,
-    pdfjs.OPS.paintInlineImageXObject,
-    pdfjs.OPS.paintInlineImageXObjectGroup,
-    pdfjs.OPS.paintImageMaskXObject,
-    pdfjs.OPS.paintImageMaskXObjectGroup,
-  ]);
-  if (fnArray.some((operation) => imageOperators.has(operation))) return "image";
-
-  const pathCount = fnArray.filter((operation) => operation === pdfjs.OPS.constructPath).length;
-  return pathCount >= 1 ? "graphic" : undefined;
-}
-
 async function extractPdf(buffer: Buffer, recognize: ImageRecognizer, signal?: AbortSignal): Promise<ExtractionResult> {
   signal?.throwIfAborted();
   const loadingTask = pdfjs.getDocument({ data: new Uint8Array(buffer), standardFontDataUrl });
@@ -235,9 +277,7 @@ async function extractPdf(buffer: Buffer, recognize: ImageRecognizer, signal?: A
       pages.push(page);
       const content = await page.getTextContent();
       const [xMin, yMin, xMax, yMax] = page.view;
-      pageContents.push({ items: content.items, width: xMax - xMin, height: yMax - yMin, yMin });
-      const visualKind = await detectPageVisuals(page);
-      if (visualKind) visualPages.push({ page: pageNumber, kind: visualKind });
+      pageContents.push({ items: content.items, width: xMax - xMin, height: yMax - yMin, xMin, yMin });
     }
     const repeatedArtifacts = findRepeatedPageArtifacts(pageContents);
     const pageTexts: string[] = [];
@@ -248,16 +288,32 @@ async function extractPdf(buffer: Buffer, recognize: ImageRecognizer, signal?: A
       signal?.throwIfAborted();
       const page = pages[pageNumber - 1]!;
       const { items, width } = pageContents[pageNumber - 1]!;
-      const digitalPageText = groupPageText(items, width, repeatedArtifacts);
+      const layout = questionPageLayout(items, width);
+      const digitalPageText = groupPageText(items, width, repeatedArtifacts, layout);
+      const visuals = await detectVisualReferences(page, pageNumber, signal);
       if (!hasBrokenTextLayer(digitalPageText)) {
+        visualPages.push(...visuals);
         const meta = pageContents[pageNumber - 1]!;
-        questionRegions.push(...locateQuestionRegions(getPositionedLines(items, width, repeatedArtifacts).map(line => ({ text: line.text, x: line.left / width, y: 1 - (line.y - meta.yMin) / meta.height, width: (line.right-line.left)/width, height: .015 })), pageNumber));
+        const split = layout.columnSplit === undefined ? undefined : (layout.columnSplit - meta.xMin) / width;
+        const lines = getPositionedLines(items, width, repeatedArtifacts, layout).map(line => ({
+          text: line.text, x: (line.left - meta.xMin) / width, y: 1 - (line.y - meta.yMin) / meta.height,
+          width: (line.right - line.left) / width, height: .015,
+        }));
+        questionRegions.push(...locateQuestionRegions(lines, pageNumber, split && split > 0 && split < 1 ? split : undefined));
         pageTexts.push(digitalPageText);
         digitalPageCount += 1;
         continue;
       }
 
+      // An image on a rasterized page may contain the questions themselves.
+      // Keep the page-level reference so the crop can follow the OCR anchors.
+      const pageVisual = visuals.find(reference => reference.kind === "image") ?? visuals[0];
+      if (pageVisual) {
+        const { region: _region, ...reference } = pageVisual;
+        visualPages.push(reference);
+      }
       const viewport = page.getViewport({ scale: 1.6 });
+      assertRenderSize(Math.ceil(viewport.width), Math.ceil(viewport.height));
       const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
       const context = canvas.getContext("2d");
       const render = page.render({ canvas: canvas as never, canvasContext: context as never, viewport });

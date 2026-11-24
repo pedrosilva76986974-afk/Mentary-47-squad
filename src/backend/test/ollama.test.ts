@@ -57,7 +57,7 @@ test("post-extraction pedagogical classification lifecycle", async t => {
       await writeFile(file, JSON.stringify(old));
       globalThis.fetch = async () => response({ suggestions: [suggestion] });
       await request(app).post(url);
-      const job = await done(url); assert.equal(job.version, 6);
+      const job = await done(url); assert.equal(job.version, 8);
       assert.equal("bnccSkills" in job.suggestions[0], false);
     });
     await t.test("classifies one question at a time, retries timeout and resumes partial results", async () => {
@@ -131,6 +131,17 @@ test("post-extraction pedagogical classification lifecycle", async t => {
       assert.equal("rationale" in result!, false);
       assert.equal("confidence" in result!, false);
     });
+    await t.test("explicit school grade survives an empty model proposal and vague descriptors require review", async () => {
+      const original = { ...parsed.questions[0]!, prompt: "Atividade de Matemática do 5º ano: qual fração equivale a 1/2?" };
+      globalThis.fetch = async () => response({ suggestions: [{ ...suggestion, grade: "", descriptor: "Conceito fundamental" }] });
+      const [result] = await classifyPedagogy([original]);
+      assert.equal(result!.grade, "5º ano");
+      assert.equal(result!.descriptor, "");
+      assert.match(result!.warnings![0]!, /descritor de habilidade válido/);
+      assert.equal(result!.discipline, "Matemática");
+      const [ambiguous] = await classifyPedagogy([{ ...original, prompt: "Compare atividades do 4º ano e do 5º ano." }]);
+      assert.equal(ambiguous!.grade, "");
+    });
     await t.test("fast profile limits only model context, preserves human grade and measures budget", async () => {
       const original = { ...parsed.questions[0]!, prompt: "Início " + "x".repeat(7000) + " final?", pedagogy: { grade: "1º ano" } };
       globalThis.fetch = async (_url, init) => {
@@ -148,9 +159,26 @@ test("post-extraction pedagogical classification lifecycle", async t => {
       assert.ok(result!.processingMs! >= 5); assert.equal(result!.targetMet, false);
       assert.equal(original.prompt.length, 7014);
     });
+    await t.test("science refinement is bounded and keeps uncertainty when the retry fails", async () => {
+      let calls=0;
+      globalThis.fetch=async (_url,init)=>{
+        calls++;
+        if(calls===1)return response({suggestions:[{...suggestion,discipline:"Ciências",grade:""}]});
+        const format=JSON.parse(String(init?.body)).format;
+        assert.deepEqual(format.properties.discipline.enum,["Física","Química","Biologia","Ciências"]);
+        return response({discipline:"Física",descriptor:"Analisar relações entre energia e movimento"});
+      };
+      const [refined]=await classifyPedagogy(parsed.questions);assert.equal(refined!.discipline,"Física");assert.equal(calls,2);
+      calls=0;globalThis.fetch=async ()=>{if(++calls===1)return response({suggestions:[{...suggestion,discipline:"Ciências",grade:""}]});throw new TypeError("offline");};
+      const [uncertain]=await classifyPedagogy(parsed.questions);assert.equal(uncertain!.discipline,"Ciências");assert.ok(uncertain!.warnings?.length);assert.equal(calls,2);
+    });
     await t.test("truncated model output reports a clear classification error", async () => {
       globalThis.fetch = async () => new Response(JSON.stringify({ message: { content: '{"q":[' } }));
       await assert.rejects(classifyPedagogy(parsed.questions), /Classificação incompleta/);
+    });
+    await t.test("unreachable Ollama reports an actionable message instead of raw fetch failure", async () => {
+      globalThis.fetch = async () => { throw new TypeError("fetch failed"); };
+      await assert.rejects(classifyPedagogy(parsed.questions), /Não foi possível conectar ao Ollama.*Classificar novamente/);
     });
     await t.test("cancel aborts pending Ollama request and supports retry", async () => {
       let aborted = false;
@@ -213,4 +241,6 @@ test("area mapping normalizes accents and preserves uncertainty", () => {
   assert.equal(areaForDiscipline("História"), "Ciências Humanas");
   assert.equal(areaForDiscipline("Informática"), "Computação");
   assert.equal(areaForDiscipline("Disciplina desconhecida"), "");
+  assert.equal(areaForDiscipline("__proto__"), "");
+  assert.equal(areaForDiscipline("constructor"), "");
 });
