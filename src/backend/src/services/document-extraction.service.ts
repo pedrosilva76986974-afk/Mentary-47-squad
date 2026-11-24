@@ -6,6 +6,7 @@ import { createCanvas } from "@napi-rs/canvas";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import { MAX_PDF_PAGES, standardFontDataUrl } from "./pdf-config.js";
 import { recognizeImageWithLayout } from "./ocr.service.js";
+import { organizeOcrPage } from "./ocr-page-layout.service.js";
 import { abortable } from "./cancellation.js";
 import { classifyQuestionLine } from "./question-line-classifier.service.js";
 import { startsPrintedAnswerKey } from "./answer-key.service.js";
@@ -259,6 +260,27 @@ function hasBrokenTextLayer(text: string): boolean {
   return replacementCharacters >= 2 || suspiciousSequences >= 1;
 }
 
+function mayContainScannedQuestions(text: string, visuals: VisualPageReference[]): boolean {
+  const largeImage = visuals.some(({ kind, region }) => kind === "image" && (!region || region.width * region.height >= .45));
+  if (!largeImage) return false;
+  if (/^\s*A\s*[).:]\s*\S/im.test(text) && /^\s*B\s*[).:]\s*\S/im.test(text)) return false;
+  return !text.split("\n").some(line => {
+    const heading = classifyQuestionLine(line);
+    return heading.kind === "explicit-label" || heading.kind === "direct-prompt"
+      || (heading.kind === "numbered-prompt" && heading.startsWithWords);
+  });
+}
+
+function extractOcrLayout(recognition: Awaited<ReturnType<ImageRecognizer>>, page: number) {
+  if (typeof recognition === "string") return { text: recognition, questionRegions: [], visuals: [] };
+  const organized = organizeOcrPage(recognition);
+  return {
+    text: organized.text,
+    questionRegions: locateQuestionRegions(recognition.lines, page, organized.split),
+    visuals: organized.illustrations.map(region => ({ page, kind: "image" as const, region })),
+  };
+}
+
 async function extractPdf(buffer: Buffer, recognize: ImageRecognizer, signal?: AbortSignal): Promise<ExtractionResult> {
   signal?.throwIfAborted();
   const loadingTask = pdfjs.getDocument({ data: new Uint8Array(buffer), standardFontDataUrl });
@@ -291,7 +313,7 @@ async function extractPdf(buffer: Buffer, recognize: ImageRecognizer, signal?: A
       const layout = questionPageLayout(items, width);
       const digitalPageText = groupPageText(items, width, repeatedArtifacts, layout);
       const visuals = await detectVisualReferences(page, pageNumber, signal);
-      if (!hasBrokenTextLayer(digitalPageText)) {
+      if (!hasBrokenTextLayer(digitalPageText) && !mayContainScannedQuestions(digitalPageText, visuals)) {
         visualPages.push(...visuals);
         const meta = pageContents[pageNumber - 1]!;
         const split = layout.columnSplit === undefined ? undefined : (layout.columnSplit - meta.xMin) / width;
@@ -305,13 +327,6 @@ async function extractPdf(buffer: Buffer, recognize: ImageRecognizer, signal?: A
         continue;
       }
 
-      // An image on a rasterized page may contain the questions themselves.
-      // Keep the page-level reference so the crop can follow the OCR anchors.
-      const pageVisual = visuals.find(reference => reference.kind === "image") ?? visuals[0];
-      if (pageVisual) {
-        const { region: _region, ...reference } = pageVisual;
-        visualPages.push(reference);
-      }
       const viewport = page.getViewport({ scale: 1.6 });
       assertRenderSize(Math.ceil(viewport.width), Math.ceil(viewport.height));
       const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
@@ -323,9 +338,19 @@ async function extractPdf(buffer: Buffer, recognize: ImageRecognizer, signal?: A
       finally { signal?.removeEventListener("abort", cancelRender); }
       signal?.throwIfAborted();
       const recognition = await abortable(recognize(canvas.toBuffer("image/png"), signal), signal);
-      const imageText = (typeof recognition === "string" ? recognition : recognition.text).trim();
-      if (typeof recognition !== "string") questionRegions.push(...locateQuestionRegions(recognition.lines, pageNumber));
-      pageTexts.push(imageText || digitalPageText);
+      const ocr = extractOcrLayout(recognition, pageNumber);
+      questionRegions.push(...ocr.questionRegions);
+      if (ocr.visuals.length) {
+        visualPages.push(...ocr.visuals);
+      } else {
+        // A whole-page scan can still be reviewed using its question anchors.
+        const pageVisual = visuals.find(reference => reference.kind === "image") ?? visuals[0];
+        if (pageVisual) {
+          const { region: _region, ...reference } = pageVisual;
+          visualPages.push(reference);
+        }
+      }
+      pageTexts.push(ocr.text.trim() || digitalPageText);
       ocrPageCount += 1;
     }
 
@@ -345,8 +370,9 @@ async function extractDocument(
   signal?.throwIfAborted();
   if (mimeType === "application/pdf") return extractPdf(buffer, recognize, signal);
   const recognition = await abortable(recognize(buffer, signal), signal);
-  const text = typeof recognition === "string" ? recognition : recognition.text;
-  return { text, pageTexts: [text], pages: 1, method: "ocr", visualPages: [{ page: 1, kind: "image" }], ...(typeof recognition !== "string" ? { questionRegions: locateQuestionRegions(recognition.lines, 1) } : {}) };
+  const { text, questionRegions, visuals } = extractOcrLayout(recognition, 1);
+  const visualPages: VisualPageReference[] = visuals.length ? visuals : [{ page: 1, kind: "image" }];
+  return { text, pageTexts: [text], pages: 1, method: "ocr", visualPages, ...(typeof recognition !== "string" ? { questionRegions } : {}) };
 }
 
 export { extractDocument, groupPageText };

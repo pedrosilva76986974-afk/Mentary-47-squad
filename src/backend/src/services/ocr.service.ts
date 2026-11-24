@@ -3,6 +3,8 @@ import { createWorker } from "tesseract.js";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { abortable } from "./cancellation.js";
 import { closeOcriaNano, recognizeImageWithOcriaNano } from "./ocria-nano.service.js";
+import { mergedQuestionNumbers } from "./ocr-page-layout.service.js";
+import { classifyQuestionLine } from "./question-line-classifier.service.js";
 
 const MAX_OCR_IMAGE_SIDE = 2_400;
 const MAX_UPSCALE = 2;
@@ -96,7 +98,7 @@ async function recognizeImageWithTesseract(image: Buffer, signal?: AbortSignal):
   } finally { signal?.removeEventListener("abort", cancel); }
 }
 
-async function recognizeImageWithLayout(image: Buffer, signal?: AbortSignal): Promise<{ text: string; lines: PositionedText[] }> {
+async function recognizeImage(image: Buffer, signal?: AbortSignal): Promise<{ text: string; lines: PositionedText[] }> {
   signal?.throwIfAborted();
   if (process.env.MENTARY_OCR_ENGINE === "ocria-nano") {
     try {
@@ -113,6 +115,38 @@ async function recognizeImageWithLayout(image: Buffer, signal?: AbortSignal): Pr
     }
   }
   return recognizeImageWithTesseract(image, signal);
+}
+
+async function recognizeImageWithLayout(image: Buffer, signal?: AbortSignal): Promise<{ text: string; lines: PositionedText[] }> {
+  const original = await recognizeImage(image, signal);
+  const merged = mergedQuestionNumbers(original.lines);
+  if (!merged.length) return original;
+
+  try {
+    const bounded = await abortable(prepareImageForOcr(image, 1), signal);
+    const raster = await abortable(loadImage(bounded), signal);
+    const split = Math.floor(raster.width / 2);
+    if (split === 0) return original;
+    const columns = [];
+    for (const [x, width] of [[0, split], [split, raster.width - split]] as const) {
+      signal?.throwIfAborted();
+      const canvas = createCanvas(width, raster.height);
+      canvas.getContext("2d").drawImage(raster, x, 0, width, raster.height, 0, 0, width, raster.height);
+      const column = await recognizeImage(canvas.toBuffer("image/png"), signal);
+      const found = column.lines.some(line => {
+        const heading = classifyQuestionLine(line.text);
+        return heading.kind === "explicit-label" && heading.number === merged[columns.length];
+      });
+      if (!found) return original;
+      columns.push({ text: column.text, lines: column.lines.map(line => ({
+        ...line, x: (x + line.x * width) / raster.width, width: line.width * width / raster.width,
+      })) });
+    }
+    return { text: columns.map(column => column.text).join("\n"), lines: columns.flatMap(column => column.lines) };
+  } catch {
+    signal?.throwIfAborted();
+    return original;
+  }
 }
 
 async function closeOcrWorker(): Promise<void> {
