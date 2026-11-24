@@ -9,6 +9,8 @@ import { clearSavedDraft, createQuestionDraft, draftStorageKey, serializeReviewD
 import { PedagogyFields } from "../components/PedagogyFields.js";
 import { SiteHeader } from "../components/SiteHeader.js";
 import { VisualSourceEditor } from "../components/VisualSourceEditor.js";
+import { QuestionIllustrations } from "../components/QuestionIllustrations.js";
+import { questionIllustrations } from "../utils/question-illustrations.js";
 import { fillEmptyPedagogy } from "../utils/pedagogy-filling.js";
 import { QuestionContentEditor } from "../components/QuestionContentEditor.js";
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from "react";
@@ -802,6 +804,18 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
                           <section className="question-section">
                             <h3>Enunciado</h3>
                             <p className="question-text">{question.prompt ?? question.text}</p>
+                            {result.origin.id && (
+                              <QuestionIllustrations figures={questionIllustrations([{
+                                documentId: result.origin.id,
+                                visualReferences: questionDraft(question).visualReferences,
+                              }])} />
+                            )}
+                            {questionDraft(question).visualReferences?.some(reference =>
+                              reference.association === "unconfirmed" || reference.extractionWarning) && (
+                              <p className="visual-review-note">
+                                Há um elemento visual a conferir em Documento original e vínculo visual.
+                              </p>
+                            )}
                             {question.missingComponents?.includes("prompt") && (
                               <p className="question-answer-empty">
                                 Enunciado não identificado com segurança; revise o texto completo.

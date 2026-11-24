@@ -42,7 +42,7 @@ export function VisualSourceEditor({
         </p>
       )}
       {first?.extractionWarning && <p className="visual-review-note" role="alert">{first.extractionWarning}</p>}
-      {first && !first.region && !first.extractionWarning && (
+      {first && (!first.region || first.association === "unconfirmed") && !first.extractionWarning && (
         <p className="visual-review-note" role="note">
           Elemento detectado nesta página; a associação ainda precisa de confirmação. Defina um recorte
           abaixo.
