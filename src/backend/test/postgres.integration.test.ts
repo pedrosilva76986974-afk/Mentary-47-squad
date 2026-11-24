@@ -247,6 +247,17 @@ test("real PostgreSQL migrations, round trip, rollback and export", {
       assert.equal((await request(app).get("/assessments/settings/outra-escola").expect(200)).body.revision,0);
       await assert.rejects(pool.query(await readFile("../../database/migrations/009_assessment_editing_and_settings.down.sql","utf8")));
     });
+    const assessmentDocumentId = randomUUID();
+    await t.test("saved assessment keeps its illustrated crop when reopened", async () => {
+      const payload = structuredClone(assessmentFixture);
+      payload.externalId = "illustrated-fixture";
+      const illustrations = [{ documentId: assessmentDocumentId, page: 1, region: { x: .1, y: .2, width: .3, height: .4 } }];
+      payload.questions[0]!.illustrations = illustrations;
+      const { body } = await request(app).post("/assessments").send(payload).expect(201);
+      const { body: editable } = await request(app).get(`/assessments/${body.id}/edit`).expect(200);
+      assert.deepEqual(editable.payload.questions[0].illustrations, illustrations);
+      assert.equal(editable.payload.questions[1].illustrations, undefined);
+    });
     await t.test("extraction trash preserves bank publications, cancels jobs and restores safely",async()=>{
       const id=standaloneId;
       const before=(await request(app).get(`/documents/${id}/review`).expect(200)).body;
@@ -283,10 +294,16 @@ test("real PostgreSQL migrations, round trip, rollback and export", {
     process.env.MENTARY_UPLOAD_REGISTRY=join(directory,"manifest.json");process.env.MENTARY_DOCUMENT_DIRECTORY=join(directory,"documents");
     try {
       const old="2000-01-01T00:00:00.000Z";await mkdir(process.env.MENTARY_DOCUMENT_DIRECTORY,{recursive:true});
-      await writeFile(process.env.MENTARY_UPLOAD_REGISTRY,JSON.stringify([{...standalone.origin,uploadedAt:old},{...duplicate.origin,uploadedAt:old}]));
+      await writeFile(process.env.MENTARY_UPLOAD_REGISTRY,JSON.stringify([
+        {...standalone.origin,uploadedAt:old},{...duplicate.origin,uploadedAt:old},
+        {...standalone.origin,id:assessmentDocumentId,uploadedAt:old},
+      ]));
       await writeFile(join(process.env.MENTARY_DOCUMENT_DIRECTORY,standaloneId+".pdf"),"fixture");await writeFile(join(process.env.MENTARY_DOCUMENT_DIRECTORY,duplicateId+".pdf"),"fixture");
+      const assessmentOriginal = join(process.env.MENTARY_DOCUMENT_DIRECTORY, assessmentDocumentId+".pdf");
+      await writeFile(assessmentOriginal, "assessment original");
       assert.equal(await cleanupExpiredDocuments(),1);assert.ok(await getReviewResultFromDatabase(standaloneId));assert.equal(await getReviewResultFromDatabase(duplicateId),undefined);
-      assert.equal(JSON.parse(await readFile(process.env.MENTARY_UPLOAD_REGISTRY,"utf8")).length,1);
+      assert.equal(await readFile(assessmentOriginal,"utf8"), "assessment original");
+      assert.equal(JSON.parse(await readFile(process.env.MENTARY_UPLOAD_REGISTRY,"utf8")).length,2);
     } finally {
       if(previousRegistry===undefined)delete process.env.MENTARY_UPLOAD_REGISTRY;else process.env.MENTARY_UPLOAD_REGISTRY=previousRegistry;
       if(previousDocs===undefined)delete process.env.MENTARY_DOCUMENT_DIRECTORY;else process.env.MENTARY_DOCUMENT_DIRECTORY=previousDocs;

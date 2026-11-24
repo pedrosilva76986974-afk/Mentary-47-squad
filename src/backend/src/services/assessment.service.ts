@@ -1,10 +1,12 @@
 import { randomUUID, createHash } from "node:crypto";
 import { getDatabasePool, isDatabaseConfigured } from "./database.service.js";
 import { DocumentValidationError } from "./document-validation.service.js";
+import { validateRegion, type Region } from "./source-preview.service.js";
 
+type AssessmentIllustration = { documentId: string; page: number; region: Region };
 export type AssessmentInput = {
   externalId: string; schoolId: string; classId: string; title: string; appliedAt: string;
-  questions: Array<{ id: string; prompt: string; alternatives: Array<{ label: string; text: string }>; answerKey: string; bnccSkills?: string[]; descriptor?: string }>;
+  questions: Array<{ id: string; prompt: string; alternatives: Array<{ label: string; text: string }>; answerKey: string; bnccSkills?: string[]; descriptor?: string; illustrations?: AssessmentIllustration[] }>;
   students: Array<{ id: string; answers: Record<string, { answer: string | null; durationMs?: number }> }>;
 };
 type Counts = { correct: number; incorrect: number; omitted: number; total: number; percentage: number; timedResponses: number; totalDurationMs: number; averageDurationMs: number | null };
@@ -19,6 +21,23 @@ function invalid(message: string): never { throw new DocumentValidationError(mes
 function object(value: unknown): value is Record<string, unknown> { return Boolean(value && typeof value === "object" && !Array.isArray(value)); }
 function shortText(value: unknown, field: string, max = 200): asserts value is string {
   if (typeof value !== "string" || !value.trim() || value.length > max) invalid(`Informe ${field}, com até ${max} caracteres.`);
+}
+
+function normalizeIllustrations(value: unknown): AssessmentIllustration[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 20) invalid("Use até 20 ilustrações por questão.");
+  return value.map(figure => {
+    if (!object(figure) || typeof figure.documentId !== "string"
+      || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(figure.documentId)
+      || typeof figure.page !== "number" || !Number.isSafeInteger(figure.page) || figure.page < 1
+      || !object(figure.region)) {
+      invalid("Referência de ilustração inválida.");
+    }
+    const { x, y, width, height } = figure.region as Region;
+    const region = { x, y, width, height };
+    validateRegion(region);
+    return { documentId: figure.documentId.toLowerCase(), page: figure.page, region };
+  });
 }
 
 export function validateAssessment(value: unknown): AssessmentInput {
@@ -62,7 +81,16 @@ export function validateAssessment(value: unknown): AssessmentInput {
   const input = value as unknown as AssessmentInput;
   return {
     externalId: input.externalId.trim(), schoolId: input.schoolId.trim(), classId: input.classId.trim(), title: input.title.trim(), appliedAt: input.appliedAt,
-    questions: input.questions.map(q => ({ id: q.id, prompt: q.prompt, answerKey: q.answerKey.trim().toLocaleUpperCase("pt-BR"), alternatives: q.alternatives.map(a => ({ label: a.label.trim().toLocaleUpperCase("pt-BR"), text: a.text })), ...(q.bnccSkills ? { bnccSkills: q.bnccSkills.map(s => s.trim()) } : {}), ...(q.descriptor ? { descriptor: q.descriptor.trim() } : {}) })),
+    questions: input.questions.map(q => {
+      const illustrations = normalizeIllustrations(q.illustrations);
+      return {
+        id: q.id, prompt: q.prompt, answerKey: q.answerKey.trim().toLocaleUpperCase("pt-BR"),
+        alternatives: q.alternatives.map(a => ({ label: a.label.trim().toLocaleUpperCase("pt-BR"), text: a.text })),
+        ...(q.bnccSkills ? { bnccSkills: q.bnccSkills.map(s => s.trim()) } : {}),
+        ...(q.descriptor ? { descriptor: q.descriptor.trim() } : {}),
+        ...(illustrations.length ? { illustrations } : {}),
+      };
+    }),
     students: input.students.map(s => ({ id: s.id, answers: Object.fromEntries(Object.entries(s.answers).map(([id, a]) => [id, { answer: a.answer?.trim().toLocaleUpperCase("pt-BR") || null, ...(a.durationMs !== undefined ? { durationMs: a.durationMs } : {}) }])) })),
   };
 }

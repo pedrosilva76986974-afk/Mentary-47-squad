@@ -1,3 +1,5 @@
+import type { QuestionIllustration } from "../utils/question-illustrations.js";
+
 export type AssessmentCounts = {
   correct: number; incorrect: number; omitted: number; total: number;
   percentage: number; averageDurationMs: number | null;
@@ -21,7 +23,7 @@ export type AssessmentPage = { applications: AssessmentApplication[]; total: num
 
 export type AssessmentInput = {
   externalId: string; schoolId: string; classId: string; title: string; appliedAt: string;
-  questions: Array<{ id: string; prompt: string; alternatives: Array<{ label: string; text: string }>; answerKey: string; bnccSkills?: string[]; descriptor?: string }>;
+  questions: Array<{ id: string; prompt: string; alternatives: Array<{ label: string; text: string }>; answerKey: string; bnccSkills?: string[]; descriptor?: string; illustrations?: QuestionIllustration[] }>;
   students: Array<{ id: string; answers: Record<string, { answer: string | null; durationMs?: number }> }>;
 };
 export type DashboardConfig = { criticalThreshold: number; attentionThreshold: number; minimumResponses: number; omissionThreshold: number; rareAlternativeThreshold: number };

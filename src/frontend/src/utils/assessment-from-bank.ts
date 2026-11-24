@@ -1,5 +1,6 @@
 import type { AssessmentInput } from "../types/assessment.js";
 import { newAssessmentInput } from "./assessment-input.js";
+import { questionIllustrations, type IllustrationSource } from "./question-illustrations.js";
 
 type BankSeed = {
   id: string;
@@ -7,6 +8,7 @@ type BankSeed = {
   alternatives: Array<{ label: string; text: string }>;
   answerKey: string;
   pedagogy?: { bnccSkills?: string[]; descriptor?: string };
+  sources?: IllustrationSource[];
 };
 export function assessmentFromBank(questions: BankSeed[]): AssessmentInput {
   if (
@@ -59,20 +61,24 @@ export function assessmentFromBank(questions: BankSeed[]): AssessmentInput {
   }
   return {
     ...newAssessmentInput(),
-    questions: questions.map((question) => ({
-      id: question.id,
-      prompt: question.prompt,
-      alternatives: question.alternatives.map((option) => ({
-        ...option,
-        label: option.label.trim().toLocaleUpperCase("pt-BR"),
-      })),
-      answerKey: question.answerKey.trim().toLocaleUpperCase("pt-BR"),
-      ...(question.pedagogy?.bnccSkills?.length
-        ? { bnccSkills: [...question.pedagogy.bnccSkills] }
-        : {}),
-      ...(question.pedagogy?.descriptor?.trim()
-        ? { descriptor: question.pedagogy.descriptor.trim() }
-        : {}),
-    })),
+    questions: questions.map((question) => {
+      const illustrations = questionIllustrations(question.sources ?? []).slice(0, 20);
+      return {
+        id: question.id,
+        prompt: question.prompt,
+        alternatives: question.alternatives.map((option) => ({
+          ...option,
+          label: option.label.trim().toLocaleUpperCase("pt-BR"),
+        })),
+        answerKey: question.answerKey.trim().toLocaleUpperCase("pt-BR"),
+        ...(question.pedagogy?.bnccSkills?.length
+          ? { bnccSkills: [...question.pedagogy.bnccSkills] }
+          : {}),
+        ...(question.pedagogy?.descriptor?.trim()
+          ? { descriptor: question.pedagogy.descriptor.trim() }
+          : {}),
+        ...(illustrations.length ? { illustrations } : {}),
+      };
+    }),
   };
 }

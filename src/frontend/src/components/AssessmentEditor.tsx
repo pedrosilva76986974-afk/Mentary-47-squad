@@ -2,6 +2,7 @@ import { newQuestion } from "../utils/assessment-input.js";
 import { useEffect, useState, type FormEvent } from "react";
 import type { AssessmentInput } from "../types/assessment.js";
 import { readApiResponse } from "../utils/api-response.js";
+import { QuestionIllustrations } from "./QuestionIllustrations.js";
 
 export function AssessmentEditor({
   initial,
@@ -229,6 +230,7 @@ export function AssessmentEditor({
                 onChange={({ currentTarget }) => changeQuestion({ prompt: currentTarget.value })}
               />
             </label>
+            <QuestionIllustrations figures={question.illustrations ?? []} />
             {question.alternatives.map((option, index) => (
               <div className="assessment-option-row" key={option.label}>
                 <label>
