@@ -1,6 +1,6 @@
 import { performance } from "node:perf_hooks";
 import type { ParsedQuestion } from "./question-parser.service.js";
-import { explicitGrade, isUsefulDescriptor } from "./pedagogical-fields.service.js";
+import { explicitGrade, explicitSchoolStage, groundPedagogicalSuggestion, isUsefulDescriptor, uncoveredCatalogTopic } from "./pedagogical-fields.service.js";
 import { isDatabaseConfigured } from "./database.service.js";
 import { type BnccCandidate, findBnccCandidates, resolveBnccSelection } from "./bncc-classification.service.js";
 export type PedagogicalSuggestion = {
@@ -52,10 +52,10 @@ export async function classifyPedagogy(questions: Array<ParsedQuestion & { pedag
   const candidatesByQuestion = await Promise.all(questions.map(async (question) => {
     const grade = confirmedGrade(question, "");
     const prompt = question.prompt ?? question.text;
-    const stage = prompt.match(/\b(?:ensino (?:fundamental|m[eé]dio|superior)|educa[çc][ãa]o infantil)\b/i)?.[0];
+    const stage = explicitSchoolStage(prompt);
     let candidates: BnccCandidate[] = [];
     let lookupFailed = false;
-    if (isDatabaseConfigured()) {
+    if (isDatabaseConfigured() && !uncoveredCatalogTopic(prompt)) {
       try {
         candidates = await findBnccCandidates(excerpt(prompt, 1600), question.pedagogy?.grade || [grade, stage].filter(Boolean).join(" "), question.pedagogy?.discipline ?? "");
       } catch {
@@ -70,7 +70,7 @@ export async function classifyPedagogy(questions: Array<ParsedQuestion & { pedag
     ? { ...fields, bncc: { type: "array", maxItems: 2, items: { type: "integer", minimum: 1, maximum: 6 } } }
     : fields;
   const bnccInstruction = hasCandidates
-    ? " Defina discipline e um descriptor curto pelo enunciado. Em bncc, indique os números de até duas candidatas diretamente exercitadas, começando pela mais específica. Use [] quando a relação for apenas temática. Não copie descrições da lista."
+    ? " Defina discipline e um descriptor curto pelo enunciado. Em bncc, selecione até duas candidatas com o mesmo conteúdo e ação que a questão exige, na etapa adequada. Use [] se houver só semelhança de palavras ou do tema. Não copie descrições da lista."
     : "";
   const response = await fetch(`${(process.env.OLLAMA_BASE_URL ?? "http://127.0.0.1:11434").replace(/\/$/, "")}/api/chat`, {
     method: "POST", headers: { "content-type": "application/json" },
@@ -134,10 +134,11 @@ export async function classifyPedagogy(questions: Array<ParsedQuestion & { pedag
     const bncc = resolveBnccSelection(candidates, s.bncc, question.pedagogy?.discipline || discipline);
     const processingMs = Math.round(performance.now() - started);
     const warnings = [ ...(!descriptor ? ["A IA não forneceu um descritor de habilidade válido. Preencha ou revise esse campo antes de salvar."] : []), ...(generalScience && discipline === s.discipline.trim() ? ["A disciplina foi indicada de forma geral. Confira o componente curricular."] : []), ...(lookupFailed ? ["Catálogo da BNCC indisponível durante a classificação."] : []) ];
-    suggestions.push({ questionIndex: s.questionIndex, area: areaForDiscipline(discipline), discipline, questionType: "Múltipla escolha", grade: grade || bncc?.grade || confirmedGrade(question, stage ?? s.grade), topic: s.topic.trim(), descriptor, difficulty: s.difficulty,
+    const suggestion: PedagogicalSuggestion = { questionIndex: s.questionIndex, area: areaForDiscipline(discipline), discipline, questionType: "Múltipla escolha", grade: grade || bncc?.grade || confirmedGrade(question, stage ?? s.grade), topic: s.topic.trim(), descriptor, difficulty: s.difficulty,
       ...(bncc ? { bnccSkills: bncc.bnccSkills } : {}),
       ...(warnings.length ? { warnings } : {}),
-      processingMs, targetMs: target, loadMs: Math.round((result.load_duration ?? 0) / 1e6), targetMet: processingMs <= target });
+      processingMs, targetMs: target, loadMs: Math.round((result.load_duration ?? 0) / 1e6), targetMet: processingMs <= target };
+    suggestions.push(groundPedagogicalSuggestion(suggestion, question.prompt ?? question.text, question.pedagogy?.grade));
   }
   return suggestions;
 }

@@ -9,9 +9,28 @@ import { app } from "../src/app.js";
 import { identifyQuestionsDetailed } from "../src/services/question-identification.service.js";
 import { saveReviewResult } from "../src/services/review-results.service.js";
 import { classifyPedagogy, areaForDiscipline } from "../src/services/ollama.service.js";
+import { groundPedagogicalSuggestion } from "../src/services/pedagogical-fields.service.js";
 
 const suggestion = { questionIndex: 0, area: "Matemática", discipline: "Matemática", questionType: "Múltipla escolha", grade: "1º ano", topic: "Adição", descriptor: "Somar números naturais", difficulty: "easy", bnccSkills: ["EF01MA08"], rationale: "Adição de números naturais; conferir etapa.", confidence: "medium" };
 function response(value: unknown) { return new Response(JSON.stringify({ message: { content: JSON.stringify(value) } }), { status: 200 }); }
+
+test("grounding preserves applied Pitágoras and rejects unrelated skills for formal operations", () => {
+  const geometry = { ...suggestion, difficulty: "medium" as const, bnccSkills: ["EF09MA14"], descriptor: "Resolver problemas envolvendo retângulos e cálculo da hipotenusa" };
+  const corrected = groundPedagogicalSuggestion(geometry, "No triângulo retângulo, qual é a hipotenusa?");
+  assert.deepEqual(corrected.bnccSkills, ["EF09MA14"]);
+  assert.equal(corrected.descriptor, "Calcular a hipotenusa de um triângulo retângulo");
+  const venn = groundPedagogicalSuggestion({ ...geometry, bnccSkills: ["EF01MA03"] }, "Determine A ∪ B no diagrama de Venn.");
+  assert.equal(venn.bnccSkills, undefined);
+  assert.equal(venn.grade, "");
+  assert.equal(venn.topic, "Operações com conjuntos");
+  const truthTable = groundPedagogicalSuggestion({ ...geometry, bnccSkills: ["EF89LP31"] }, "Complete a tabela verdade da implicação.", "Ensino Médio");
+  assert.equal(truthTable.bnccSkills, undefined);
+  assert.equal(truthTable.grade, "Ensino Médio");
+  assert.equal(truthTable.discipline, "Matemática");
+  const slope = groundPedagogicalSuggestion({ ...geometry, bnccSkills: ["EF08MA07"] }, "Ache o coeficiente angular no gráfico da função.");
+  assert.equal(slope.bnccSkills, undefined);
+  assert.equal(slope.grade, "");
+});
 async function done(url: string) {
   for (let i = 0; i < 200; i++) {
     const r = await request(app).get(url);

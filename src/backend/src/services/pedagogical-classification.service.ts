@@ -7,7 +7,7 @@ import { classifyPedagogy, classificationTargetMs, type PedagogicalSuggestion } 
 import { getReviewResult } from "./review-results.service.js";
 import { DocumentValidationError } from "./document-validation.service.js";
 import { isDatabaseConfigured } from "./database.service.js";
-import { CLASSIFICATION_VERSION, classificationSnapshotHash } from "./pedagogical-fields.service.js";
+import { CLASSIFICATION_VERSION, classificationSnapshotHash, groundPedagogicalSuggestion } from "./pedagogical-fields.service.js";
 import { getDurableClassification, startDurableClassification, cancelDurableClassification, durableClassificationIsActive, removeDurableClassification } from "./durable-classification.service.js";
 export type ClassificationJob = {
   nextIndex?: number;
@@ -91,7 +91,18 @@ async function save(job: ClassificationJob): Promise<void> {
 }
 export async function getClassification(id: string): Promise<ClassificationJob | undefined> {
   classificationFilePath(id);
-  return withDocumentLock(id, () => getClassificationUnlocked(id));
+  const job = await withDocumentLock(id, () => getClassificationUnlocked(id));
+  return job && groundClassificationJob(job);
+}
+
+function groundClassificationJob(job: ClassificationJob): ClassificationJob {
+  if (!job.source?.length) return job;
+  const questions = new Map(job.source.map(question => [question.id, question]));
+  const suggestions = job.suggestions.map(suggestion => {
+    const question = questions.get(suggestion.questionId);
+    return question ? groundPedagogicalSuggestion(suggestion, question.prompt, question.grade) : suggestion;
+  });
+  return { ...job, suggestions };
 }
 
 async function getClassificationUnlocked(id: string): Promise<ClassificationJob | undefined> {
@@ -111,7 +122,8 @@ async function getClassificationUnlocked(id: string): Promise<ClassificationJob 
   }
 }
 export async function startClassification(id: string): Promise<ClassificationJob | undefined> {
-  return withDocumentLock(id, () => startClassificationUnlocked(id));
+  const job = await withDocumentLock(id, () => startClassificationUnlocked(id));
+  return job && groundClassificationJob(job);
 }
 
 async function startClassificationUnlocked(id: string): Promise<ClassificationJob | undefined> {
@@ -255,9 +267,10 @@ export async function classificationIsStale(id: string, job: ClassificationJob):
   const current = questionSnapshot(review.questions);
   if (!job.source) return hashSnapshot(current) !== job.sourceHash;
   // Accepting an AI-filled field must not invalidate remaining questions.
+  const suggestions = groundClassificationJob(job).suggestions;
   const normalized = current.map((question, index) => {
     const original = job.source![index];
-    const suggestion = job.suggestions.find((s) => s.questionId === question.id);
+    const suggestion = suggestions.find((s) => s.questionId === question.id);
     if (!original || original.id !== question.id || !suggestion) return question;
     return {
       ...question,
