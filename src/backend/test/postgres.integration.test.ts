@@ -36,7 +36,18 @@ test("real PostgreSQL migrations, round trip, rollback and export", {
     process.env.DATABASE_URL = url.toString();
     await initializeDatabase();
     const pool = getDatabasePool();
-    assert.equal((await pool.query("SELECT * FROM schema_migrations")).rowCount, 10);
+    assert.equal((await pool.query("SELECT * FROM schema_migrations")).rowCount, 11);
+    await t.test("official BNCC catalog is seeded and searchable with or without accents", async () => {
+      const count = await pool.query("SELECT stage, count(*)::int AS total FROM extrator.bncc_skills GROUP BY stage ORDER BY stage");
+      assert.deepEqual(count.rows, [{ stage: "EF", total: 1304 }, { stage: "EM", total: 183 }]);
+      const lookup = await request(app).get("/bncc").query({ q: "ef01ma01" }).expect(200);
+      assert.equal(lookup.body.skills[0].code, "EF01MA01");
+      assert.equal(lookup.body.skills[0].component, "Matemática");
+      const accented = await request(app).get("/bncc").query({ q: "matemática" }).expect(200);
+      const plain = await request(app).get("/bncc").query({ q: "matematica" }).expect(200);
+      assert.equal(plain.body.skills.length, 20);
+      assert.deepEqual(plain.body, accented.body);
+    });
     // Reproduce installations whose migration 003 predates the missing-fields column.
     await pool.query("DROP VIEW extrator.approved_question_exports");
     await pool.query(`CREATE VIEW extrator.approved_question_exports AS

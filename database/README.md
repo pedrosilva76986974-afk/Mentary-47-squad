@@ -61,3 +61,15 @@ A migração 008 adiciona fila durável e aplicações de avaliações; a 009 ac
 ## Exclusão reversível — migração 010
 
 A coluna extrator.review_documents.deleted_at oculta revisões sem apagar questões publicadas ou originais vinculados. Operações usam bloqueio por documento; exclusão exige revisões esperadas e cancela classificação ativa. Rollback 010 recusa execução enquanto houver exclusões marcadas. Retenção de fontes publicadas permanece protegida. Veja docs/REVISAO-E-MELHORIAS-2026-11-14.md.
+
+## Catálogo de habilidades da BNCC
+
+A migração `011_bncc_mec_catalog` carrega `bncc-mec.json` no PostgreSQL durante a inicialização do backend. O catálogo inclui 1.304 habilidades do Ensino Fundamental e 183 do Ensino Médio. Cada registro conserva o nome da aba e a linha de origem. A busca está em `GET /bncc?q=EF01MA01` e na revisão pedagógica.
+
+O catálogo foi gerado a partir das exportações do MEC de 23/06/2023, preservadas no [espelho das fontes](https://github.com/bncc-dev/bncc-dados/tree/main/fontes). O script confere os hashes SHA-256 antes da leitura. Educação Infantil e o complemento de Computação usam outras fontes e ficam fora deste recorte.
+
+Para reproduzir a conversão na raiz do projeto:
+
+```powershell
+python database/normalizar-bncc.py "BNCC_Ensino Fundamental.xlsx" "BNCC_Ensino_Medio.xlsx" database/bncc-mec.json
+```

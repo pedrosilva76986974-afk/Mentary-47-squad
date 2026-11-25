@@ -45,6 +45,7 @@ async function initializeDatabase(): Promise<void> {
         "008_durable_jobs_and_assessments",
         "009_assessment_editing_and_settings",
         "010_extraction_trash",
+        "011_bncc_mec_catalog",
       ];
       for (const migrationVersion of migrationVersions) {
         const applied = await connection.query("SELECT version FROM schema_migrations WHERE version = $1", [migrationVersion]);
@@ -55,6 +56,16 @@ async function initializeDatabase(): Promise<void> {
         await connection.query("BEGIN");
         try {
           await connection.query(migration);
+          if (migrationVersion === "011_bncc_mec_catalog") {
+            const data = await readFile(resolve(dirname(migrationPath), "../bncc-mec.json"), "utf8");
+            await connection.query(`
+              INSERT INTO extrator.bncc_skills (code, description, stage, years, component, sheet, row_number)
+              SELECT code, description, stage, years, component, sheet, "row"
+              FROM jsonb_to_recordset($1::jsonb) AS item(
+                code text, description text, stage text, years text, component text, sheet text, "row" integer
+              )
+            `, [data]);
+          }
           await connection.query("INSERT INTO schema_migrations (version) VALUES ($1)", [migrationVersion]);
           await connection.query("COMMIT");
         } catch (error) {
