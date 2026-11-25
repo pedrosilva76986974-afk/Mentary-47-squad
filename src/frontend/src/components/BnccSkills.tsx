@@ -6,6 +6,7 @@ type Skill = { code: string; description: string; component: string; stage: "EF"
 
 const MAX_SKILLS = 20;
 const MAX_CODE_LENGTH = 100;
+const DESCRIPTION_PREVIEW_LENGTH = 96;
 const codeSeparators = /[,\r\n]+/;
 
 function uniqueCodes(codes: string[]) {
@@ -35,6 +36,30 @@ function SkillBadge({ code, skill }: { code: string; skill?: Skill }) {
         </span>
       )}
     </span>
+  );
+}
+
+function SkillDescription({ description }: { description: string }) {
+  const id = useId();
+  const [expanded, setExpanded] = useState(false);
+  const text = description.trim();
+  if (text.length <= DESCRIPTION_PREVIEW_LENGTH) return <p>{text}</p>;
+
+  const end = text.lastIndexOf(" ", DESCRIPTION_PREVIEW_LENGTH);
+  const preview = text.slice(0, end > 0 ? end : DESCRIPTION_PREVIEW_LENGTH);
+  return (
+    <div className="bncc-skill-description">
+      <p id={id}>{expanded ? text : `${preview}…`}</p>
+      <button
+        type="button"
+        className="bncc-description-toggle"
+        aria-controls={id}
+        aria-expanded={expanded}
+        onClick={() => setExpanded((value) => !value)}
+      >
+        {expanded ? "Mostrar menos" : "Ver descrição completa"}
+      </button>
+    </div>
   );
 }
 
@@ -86,7 +111,7 @@ export function BnccSkillList({ selected, onRemove }: { selected: string[]; onRe
                   <span aria-hidden="true">×</span>
                 </button>
               )}
-              {skill ? <p>{skill.description}</p> : notFound && <p>Código ausente no catálogo da BNCC.</p>}
+              {skill ? <SkillDescription description={skill.description} /> : notFound && <p>Código ausente no catálogo da BNCC.</p>}
             </li>
           );
         })}
@@ -169,7 +194,7 @@ function BnccLookup({ selected, atLimit, onSelect, searchInput }: {
             return (
               <li className="bncc-skill bncc-result" key={skill.code}>
                 <SkillBadge code={skill.code} skill={skill} />
-                <p>{skill.description}</p>
+                <SkillDescription description={skill.description} />
                 <button
                   type="button"
                   aria-label={`${added ? "Adicionada" : "Adicionar"} ${skill.code}`}

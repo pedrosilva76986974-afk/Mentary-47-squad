@@ -374,6 +374,8 @@ h1,h2 { font-family:"ADLaM Display","Montserrat",sans-serif; font-weight:400; le
 .bank-panel .bncc-manual { margin-block:12px 0; border-color:var(--brand-border); color:var(--brand-text); }
 .bank-panel .bncc-editor button { border-color:var(--brand-border); background:#ffffff0d; color:var(--brand-text); }
 .bank-panel .bncc-editor button:hover:not(:disabled, [aria-disabled="true"]) { background:#ffffff1a; border-color:#ffffff60; }
+.bncc-skill .bncc-description-toggle { background:transparent; color:#503894; }
+.bank-panel .bncc-skill .bncc-description-toggle { background:transparent; color:#a8f1ff; }
 .extracted-images { padding: 1rem; }
 .extracted-image-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,240px),1fr)); gap: 1rem; }
 .extracted-image-grid figure { margin: 0; padding: .85rem; border: 1px solid #e1d9ee; border-radius: 12px; background: white; }
