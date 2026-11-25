@@ -3,7 +3,7 @@ import {DeleteExtractionDialog} from "../components/DeleteExtractionDialog.js";
 import {notifyQuestionBankChanged} from "../utils/bank-updates.js";
 import { ReviewChecklist, ReviewConflict } from "../components/ReviewAssistance.js";
 import { StructureOutcomes, structureOutcomeLabels } from "../components/StructureOutcomes.js";
-import { classificationProgress, CLASSIFICATION_VERSION } from "../utils/classification-progress.js";
+import { classificationProgress, CLASSIFICATION_VERSION, shouldRestartClassification } from "../utils/classification-progress.js";
 import type { Question, ReviewUpdate, UploadResult, Feedback, PedagogicalJob } from "../types/review.js";
 import { clearSavedDraft, createQuestionDraft, draftStorageKey, serializeReviewDraft, parseReviewDraft, rebaseDraftAfterStructure, recoverableDrafts, type SavedReviewDraft } from "../utils/review-draft.js";
 import { PedagogyFields } from "../components/PedagogyFields.js";
@@ -76,6 +76,19 @@ function identifierLabel(method: NonNullable<UploadResult["identification"]>["me
   return "Questões organizadas pelas regras locais";
 }
 
+function QuestionClassificationSummary({ pedagogy, suggested }: { pedagogy: ReviewUpdate["pedagogy"]; suggested: boolean }) {
+  const fields = [pedagogy.discipline, pedagogy.grade, pedagogy.topic].filter(Boolean).join(" · ");
+  const skills = pedagogy.bnccSkills?.join(", ");
+  if (!fields && !skills && !suggested) return null;
+  return (
+    <div className="question-classification-summary">
+      {fields && <strong>{fields}</strong>}
+      {skills ? <span>BNCC {skills}</span> : suggested && <span>BNCC sem sugestão</span>}
+      {suggested && <span>Sugestão do Ollama · revise e salve</span>}
+    </div>
+  );
+}
+
 function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id: string | undefined) => void }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const submitButton = useRef<HTMLButtonElement>(null);
@@ -84,6 +97,7 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
   const newDocumentButton = useRef<HTMLButtonElement>(null);
   const nextFocus = useRef<"upload" | "review" | null>(null);
   const initialReviewId = useRef(new URLSearchParams(window.location.search).get("review"));
+  const initialReviewQuestionId = useRef(new URLSearchParams(window.location.search).get("question"));
   const uploadCancellation = useRef<AbortController | null>(null);
   useEffect(() => () => uploadCancellation.current?.abort(), []);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -260,6 +274,9 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
 
   const [classification, setClassification] = useState<PedagogicalJob | null>(null);
   const [analysisAttempt, setAnalysisAttempt] = useState(0);
+  const currentSuggestions = classification?.version === CLASSIFICATION_VERSION && !classification.stale
+    ? classification.suggestions
+    : [];
   const appliedClassifications = useRef(new Set<string>());
   useEffect(() => {
     if (!result || !classification || classification.stale || classification.version !== CLASSIFICATION_VERSION) return;
@@ -306,6 +323,7 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
       try {
         const response = await fetch(url, {
           method: start ? "POST" : "GET",
+          cache: "no-store",
           signal: controller.signal,
         });
         if (!start && response.status === 404) {
@@ -313,7 +331,7 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
           return;
         }
         const payload = await readApiResponse<PedagogicalJob>(response);
-        if (!start && ["completed", "failed"].includes(payload.status) && payload.version !== CLASSIFICATION_VERSION) {
+        if (!start && shouldRestartClassification(payload)) {
           await poll(true);
           return;
         }
@@ -348,6 +366,7 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
 
         if (!controller.signal.aborted) {
           if (reviewAttempt > 0) nextFocus.current = "review";
+          setSelectedQuestionId(initialReviewQuestionId.current ?? undefined);
           setResult({
             ...payload,
             questionCount: payload.questions.length,
@@ -481,7 +500,7 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
       }>(response);
 
       notifyQuestionBankChanged();
-      const classified = classification?.suggestions.find((s) => s.questionId === question.id);
+      const classified = currentSuggestions.find((s) => s.questionId === question.id);
       if (
         draft.prompt !== (question.prompt ?? question.text) ||
         JSON.stringify(draft.alternatives) !== JSON.stringify(question.alternatives ?? []) ||
@@ -765,6 +784,11 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
                     : "O texto foi extraído, mas não encontramos enunciados com segurança suficiente."
                   : `${result.questionCount} ${result.questionCount === 1 ? "questão encontrada" : "questões encontradas"} · ${result.pages} ${result.pages === 1 ? "página" : "páginas"} · extração por ${extractionMethodLabel(result.method)}`}
               </p>
+              {hasQuestionsToClassify && !waitingForStructure && (
+                <p className="review-classification-status" role="status">
+                  Classificação pedagógica · {classification?.stale ? "Desatualizada" : progress.label} · {currentSuggestions.length} de {result.questions.length} classificadas
+                </p>
+              )}
               {(structure || structureDisconnected) && (
                 <div className="structure-progress" role="status">
                   {structureDisconnected ? (
@@ -887,6 +911,10 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
                               : `Páginas ${question.pageStart}–${question.pageEnd}`}
                         </span>
                       </div>
+                      <QuestionClassificationSummary
+                        pedagogy={questionDraft(question).pedagogy}
+                        suggested={Boolean(questionDrafts[question.id] && currentSuggestions.some(item => item.questionId === question.id))}
+                      />
                       {outcome && <p className="structure-question-outcome">{outcome.message}</p>}
                       <div className="question-columns">
                         <div className="question-content">
@@ -1044,7 +1072,7 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
                               </div>
                             </div>
 
-                            {classification?.suggestions
+                            {currentSuggestions
                               .filter((s) => s.questionId === question.id && s.processingMs !== undefined)
                               .map((s) => (
                                 <p className="classification-timing" key={s.questionId}>
@@ -1057,7 +1085,7 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
                               A IA preenche os campos vazios e busca habilidades e anos no catálogo da BNCC.
                               Confira as sugestões antes de salvar.
                             </p>
-                            {classification?.suggestions.find(s => s.questionId === question.id)?.warnings?.map(warning => (
+                            {currentSuggestions.find(s => s.questionId === question.id)?.warnings?.map(warning => (
                               <p className="feedback warning" role="status" key={warning}>{warning}</p>
                             ))}
                             <PedagogyFields

@@ -23,9 +23,11 @@ type Page = {
   unavailableCount: number;
 };
 export function Extractions() {
-  const [state, setState] = useState<"active" | "deleted">("active");
-  const [draft, setDraft] = useState("");
-  const [query, setQuery] = useState("");
+  const [state, setState] = useState<"active" | "deleted">(() =>
+    new URLSearchParams(window.location.search).get("state") === "deleted" ? "deleted" : "active",
+  );
+  const [query, setQuery] = useState(() => new URLSearchParams(window.location.search).get("q") ?? "");
+  const [draft, setDraft] = useState(query);
   const [page, setPage] = useState(1);
   const [attempt, setAttempt] = useState(0);
   const [data, setData] = useState<Page | null>(null);

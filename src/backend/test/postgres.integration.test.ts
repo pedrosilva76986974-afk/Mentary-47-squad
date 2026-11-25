@@ -321,6 +321,9 @@ test("real PostgreSQL migrations, round trip, rollback and export", {
       assert.notEqual(historyFirst.extractions[0].id,historySecond.extractions[0].id);
       const expectedRevisions=before.questions.map(({id,revision}:{id:string;revision:string})=>({id,revision}));
       const count=(await searchQuestionBank({})).total;
+      const bankOrigin = async () => (await searchQuestionBank({})).questions
+        .flatMap(question => question.sources).find(source => source.documentId === id);
+      assert.equal((await bankOrigin())?.reviewState, "active");
       await request(app).delete(`/documents/${id}`).send({expectedRevisions:expectedRevisions.map((item:{id:string;revision:string})=>({...item,revision:"stale"}))}).expect(409);
       await pool.query("INSERT INTO extrator.classification_jobs(document_id,job,state) VALUES($1,$2,'queued') ON CONFLICT(document_id) DO UPDATE SET job=EXCLUDED.job,state='queued'",[id,JSON.stringify({documentId:id,status:"queued",suggestions:[]})]);
       await request(app).delete(`/documents/${id}`).send({expectedRevisions}).expect(200);
@@ -330,11 +333,13 @@ test("real PostgreSQL migrations, round trip, rollback and export", {
       assert.equal(trash.body.total,1);assert.ok(trash.body.extractions[0].deletedAt);
       await request(app).patch(`/documents/${id}/review/questions/${id}-q1`).send({reviewedBy:"Should not change"}).expect(404);
       assert.equal((await searchQuestionBank({})).total,count);
+      assert.equal((await bankOrigin())?.reviewState, "deleted");
       assert.equal((await pool.query("SELECT state FROM extrator.classification_jobs WHERE document_id=$1",[id])).rows[0].state,"cancelled");
       await assert.rejects(pool.query(await readFile("../../database/migrations/010_extraction_trash.down.sql","utf8")));
       await request(app).post(`/documents/${id}/restore`).expect(200);
       const restored=(await request(app).get(`/documents/${id}/review`).expect(200)).body;
       assert.deepEqual(restored.questions,before.questions);
+      assert.equal((await bankOrigin())?.reviewState, "active");
       assert.equal((await request(app).get("/questions").expect(200)).headers["cache-control"],"no-store");
     });
     await deleteReviewResultFromDatabase(concurrentId);

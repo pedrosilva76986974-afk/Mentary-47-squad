@@ -407,6 +407,8 @@ h2 { margin: 0; font-size: 21px; font-weight: 800; letter-spacing: -0.4px; }
 .classification-state { display:inline-block; color:#493679; font-size:11px; font-weight:700; padding:3px 8px; border-radius:20px; background:#eee8fa; }
 .question-pedagogy .analysis-toolbar { font-size:12px; line-height:1.6; border-radius:8px; padding:10px; }
 .classification-timing { color:#5b506e; font-size:12px; line-height:1.5; }
+.review-classification-status { margin:8px 0 0; color:#5b506e; font-size:13px; }
+.question-classification-summary { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; padding:12px clamp(18px, 4vw, 32px); background:#f7f4fc; color:#49376b; font-size:13px; }
 .bank-panel { background:#fff; border:1px solid #e7e1f1; border-radius:18px; padding:32px; margin:32px auto; width:min(100%, 1120px); max-width:1120px; color:#312b42; }
 .bank-panel h1 { color:#35226f; }
 .bank-filters { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; padding:16px 0 24px; }

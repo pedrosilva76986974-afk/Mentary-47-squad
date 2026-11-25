@@ -23,3 +23,8 @@ export function classificationProgress(job: PedagogicalJob | null, total: number
 }
 export const CLASSIFICATION_VERSION = 9;
 
+export function shouldRestartClassification(job: PedagogicalJob): boolean {
+  if (job.status === "completed") return Boolean(job.stale) || job.version !== CLASSIFICATION_VERSION;
+  return job.status === "failed" && job.version !== CLASSIFICATION_VERSION;
+}
+

@@ -30,12 +30,14 @@ export function Workspace() {
     if (view === "assessments") document.title = "Avaliações e dashboards | Mentary";
     else if (view === "extractions") document.title = "Extrações e lixeira | Mentary";
     else if (view === "bank") document.title = "Banco de questões | Mentary";
-    else
-      window.history.replaceState(
-        null,
-        "",
-        reviewId ? `/?review=${encodeURIComponent(reviewId)}` : "/",
-      );
+    else {
+      const current = new URLSearchParams(window.location.search);
+      const question = current.get("review") === reviewId ? current.get("question") : null;
+      const params = new URLSearchParams();
+      if (reviewId) params.set("review", reviewId);
+      if (question) params.set("question", question);
+      window.history.replaceState(null, "", params.size ? `/?${params}` : "/");
+    }
   }, [view, reviewId]);
   useEffect(() => {
     if (view === previousView.current) return;

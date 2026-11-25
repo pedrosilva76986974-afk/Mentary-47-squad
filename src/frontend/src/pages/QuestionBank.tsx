@@ -19,9 +19,11 @@ type BankQuestion = {
     difficulty?: string;
   };
   sources: Array<IllustrationSource & {
+    questionId: string;
     origin: { fileName: string };
     pageStart: number | null;
     pageEnd: number | null;
+    reviewState?: "active" | "deleted" | "unavailable";
   }>;
 };
 type Result = { questions: BankQuestion[]; total: number; page: number; pages: number };
@@ -360,7 +362,8 @@ export function QuestionBank({
               Selecionar questão
             </label>
             <p className="bank-tags">
-              {[question.pedagogy.discipline, question.pedagogy.grade, question.pedagogy.topic]
+              {[question.pedagogy.discipline, question.pedagogy.grade, question.pedagogy.topic,
+                question.pedagogy.bnccSkills?.length ? `BNCC ${question.pedagogy.bnccSkills.join(", ")}` : undefined]
                 .filter(Boolean)
                 .join(" · ") || "Metadados não informados"}
             </p>
@@ -398,7 +401,11 @@ export function QuestionBank({
                     {source.pageStart === null
                       ? "Página desconhecida"
                       : `Página ${source.pageStart}${source.pageEnd !== source.pageStart ? `–${source.pageEnd}` : ""}`}{" "}
-                    · <a href={`/?review=${source.documentId}`}>Consultar revisão</a>
+                    · {source.reviewState === "deleted" ? (
+                      <a href={`/?extractions=1&state=deleted&q=${encodeURIComponent(source.documentId)}`}>Ver origem na lixeira</a>
+                    ) : source.reviewState === "unavailable" ? "Revisão indisponível" : (
+                      <a href={`/?${new URLSearchParams({ review: source.documentId, question: source.questionId })}`}>Consultar revisão da questão</a>
+                    )}
                   </p>
                 </div>
               ))}
