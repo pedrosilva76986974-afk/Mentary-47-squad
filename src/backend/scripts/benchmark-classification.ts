@@ -1,11 +1,14 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { performance } from "node:perf_hooks";
-import { classifyPedagogy } from "../src/services/ollama.service.js";
+import { classificationTargetMs, classifyPedagogy } from "../src/services/ollama.service.js";
 import type { ParsedQuestion } from "../src/services/question-parser.service.js";
 const model = process.argv[2] ?? process.env.OLLAMA_MODEL ?? "qwen3.5:2b";
 process.env.OLLAMA_MODEL = model;
-const targetMs = 15000;
+const targetMs = classificationTargetMs();
+const officialCodes = new Set<string>(
+  (JSON.parse(await readFile("../../database/bncc-mec.json", "utf8")) as { code: string }[]).map(skill => skill.code),
+);
 const samples = [
   { name: "matematica", expected: ["matematica"], prompt: "Qual é o resultado de 20% de 150?", alternatives: ["15", "30", "50", "75"] },
   { name: "historia", expected: ["historia"], prompt: "Qual acontecimento marcou a independência política do Brasil em 1822?", alternatives: ["Proclamação da República", "Grito do Ipiranga", "Abolição da escravidão", "Inconfidência Mineira"] },
@@ -30,7 +33,10 @@ for (const sample of samples.slice(0, Math.max(1, Number(process.argv[3]) || sam
   const result = await measure(sample.prompt, sample.alternatives);
   const c = result.classification;
   const descriptorIsAnswer = !!c && (sample.alternatives.some(a => normalize(a) === normalize(c.descriptor)) || /^[\d\s%.,+−-]+$/.test(c.descriptor));
-  const qualityPassed = !descriptorIsAnswer && !!c && sample.expected.includes(normalize(c.discipline)) && !!c.area && !!c.topic && !!c.descriptor && c.questionType === "Múltipla escolha" && c.grade === "" && !("bnccSkills" in c);
+  const validCatalogFields = c?.bnccSkills?.length
+    ? Boolean(c.grade) && c.bnccSkills.every(code => officialCodes.has(code))
+    : c?.grade === "";
+  const qualityPassed = !descriptorIsAnswer && !!c && sample.expected.includes(normalize(c.discipline)) && !!c.area && !!c.topic && !!c.descriptor && c.questionType === "Múltipla escolha" && validCatalogFields;
   const row = { name: sample.name, ...result, qualityPassed, targetMet: !result.error && result.durationMs <= targetMs };
   results.push(row); console.log(JSON.stringify(row));
 }

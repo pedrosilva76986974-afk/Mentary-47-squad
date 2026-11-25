@@ -1054,8 +1054,8 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
                                 </p>
                               ))}
                             <p className="editor-help">
-                              A IA preenche os campos vazios. Confira os dados e salve. BNCC não é preenchida
-                              automaticamente.
+                              A IA preenche os campos vazios e busca habilidades e anos no catálogo da BNCC.
+                              Confira as sugestões antes de salvar.
                             </p>
                             {classification?.suggestions.find(s => s.questionId === question.id)?.warnings?.map(warning => (
                               <p className="feedback warning" role="status" key={warning}>{warning}</p>

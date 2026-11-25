@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { classifyPedagogy } from "../src/services/ollama.service.js";
 import type { ParsedQuestion } from "../src/services/question-parser.service.js";
@@ -22,6 +22,9 @@ const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u0
 const model = process.argv[2] ?? process.env.OLLAMA_MODEL;
 if (!model) throw new Error("Configure OLLAMA_MODEL ou informe o modelo como argumento.");
 process.env.OLLAMA_MODEL = model;
+const officialCodes = new Set<string>(
+  (JSON.parse(await readFile("../../database/bncc-mec.json", "utf8")) as { code: string }[]).map(skill => skill.code),
+);
 const results = [];
 const originalFetch = globalThis.fetch;
 let modelOutput: unknown;
@@ -43,8 +46,8 @@ for (const sample of samples.filter(sample => !selected || selected.includes(sam
     const checks = {
       discipline: sample.expected.includes(normalize(suggestion.discipline)), area: suggestion.area === sample.area,
       topic: Boolean(suggestion.topic.trim()), descriptor: isUsefulDescriptor(suggestion.descriptor, question.alternatives),
-      grade: sample.grade ? normalize(suggestion.grade) === normalize(sample.grade) : suggestion.grade === "",
-      noAutomaticBncc: !("bnccSkills" in suggestion), objectiveType: suggestion.questionType === "Múltipla escolha", originalPreserved: JSON.stringify(question) === original,
+      grade: sample.grade ? normalize(suggestion.grade) === normalize(sample.grade) : Boolean(suggestion.grade) === Boolean(suggestion.bnccSkills?.length),
+      officialBncc: (suggestion.bnccSkills ?? []).every(code => officialCodes.has(code)), objectiveType: suggestion.questionType === "Múltipla escolha", originalPreserved: JSON.stringify(question) === original,
     };
     const row = { id: sample.id, prompt: sample.prompt, expectedDiscipline: sample.expected, expectedArea: sample.area, durationMs: Math.round(performance.now() - started), checks, passed: Object.values(checks).every(Boolean), suggestion, modelOutput };
     results.push(row); console.log(JSON.stringify(row));

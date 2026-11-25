@@ -112,6 +112,7 @@ export type PedagogicalJob = {
     discipline: string;
     questionType: string;
     grade: string;
+    bnccSkills?: string[];
     topic: string;
     descriptor: string;
     difficulty: "easy" | "medium" | "hard" | "unknown";

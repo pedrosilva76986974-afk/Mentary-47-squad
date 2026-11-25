@@ -142,7 +142,7 @@ stateDiagram-v2
   cancelled --> queued: nova tentativa
 ```
 
-Uma questão é enviada por chamada. Timeout recebe uma nova tentativa; resultados anteriores são persistidos. Série só é aceita quando confirmada no conteúdo ou já informada pelo revisor. Área é mapeada a partir de disciplinas conhecidas; BNCC não é gerada.
+Uma questão é enviada por chamada. O PostgreSQL ranqueia até seis habilidades do catálogo para o Ollama avaliar junto com os demais campos. O backend confirma que os índices escolhidos pertencem à lista e à disciplina sugerida ou já preenchida. Quando a habilidade abrange vários anos, o formulário apresenta a faixa oficial. Série explícita e campos preenchidos pelo revisor são preservados. Os resultados ficam na fila de classificação e o revisor confirma os campos ao salvar a questão.
 
 O frontend preenche campos vazios e exige salvar. Mudanças relevantes sinalizam resultado desatualizado. Falha/cancelamento com sugestões mostra resultados parciais explicitamente.
 

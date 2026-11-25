@@ -16,6 +16,8 @@ import { cleanupExpiredDocuments } from "../src/services/document-retention.serv
 import { test } from "node:test";
 import { Client } from "pg";
 import { closeDatabase, getDatabasePool, initializeDatabase } from "../src/services/database.service.js";
+import { classifyPedagogy } from "../src/services/ollama.service.js";
+import { findBnccCandidates } from "../src/services/bncc-classification.service.js";
 import { getReviewResultFromDatabase, importLegacyReviewResult, saveReviewResultToDatabase } from "../src/services/postgres-review.service.js";
 import type { ReviewResult } from "../src/services/review-results.service.js";
 
@@ -47,6 +49,44 @@ test("real PostgreSQL migrations, round trip, rollback and export", {
       const plain = await request(app).get("/bncc").query({ q: "matematica" }).expect(200);
       assert.equal(plain.body.skills.length, 20);
       assert.deepEqual(plain.body, accented.body);
+    });
+    await t.test("Ollama selects official skills and grade in the regular catalog-backed classification call", async () => {
+      const prompt = "Em um triângulo retângulo com catetos de 5 e 12 cm, qual é o valor da hipotenusa?";
+      const candidates = await findBnccCandidates(prompt, "9º ano", "Matemática");
+      assert.ok(candidates.some(candidate => candidate.code === "EF09MA14"));
+      assert.ok(candidates.every(candidate => candidate.component === "Matemática" && candidate.years.includes("9º")));
+      assert.ok(candidates.every(candidate => candidate.code !== "EF09MA13"), "Computing a length does not require proving the theorem");
+      const basicAddition = await findBnccCandidates("Quanto é 2 + 2?", "", "");
+      assert.equal(basicAddition[0]?.code, "EF01MA06");
+      assert.deepEqual(await findBnccCandidates("Como funciona a arquitetura de um computador?", "", ""), []);
+      const originalFetch = globalThis.fetch;
+      const originalModel = process.env.OLLAMA_MODEL;
+      process.env.OLLAMA_MODEL = "modelo-de-teste";
+      let calls = 0;
+      try {
+        globalThis.fetch = async (_input, init) => {
+          calls++;
+          const body = JSON.parse(String(init?.body));
+          const [{ candidates }] = JSON.parse(body.messages[1].content);
+          const row = candidates.find((candidate: [number, string]) => candidate[1] === "EF09MA14");
+          assert.ok(row, "Catalog must offer the official application of the Pythagorean theorem");
+          const suggestion = { questionIndex: 0, discipline: "Matemática", grade: "2ª série", topic: "Teorema de Pitágoras", descriptor: "Calcular a hipotenusa", difficulty: "medium",
+            bncc: calls === 1 ? [row[0], 50] : [50], bnccSkills: ["EF99MA99"] };
+          return Response.json({ message: { content: JSON.stringify({ suggestions: [suggestion] }) } });
+        };
+        const question = { number: 1, text: prompt, prompt, pageStart: 1, pageEnd: 1, confidence: "high" as const };
+        const [matched] = await classifyPedagogy([question]);
+        assert.deepEqual(matched?.bnccSkills, ["EF09MA14"]);
+        assert.equal(matched?.grade, "9º ano do Ensino Fundamental");
+        const [unmatched] = await classifyPedagogy([question]);
+        assert.equal(unmatched?.bnccSkills, undefined);
+        assert.equal(unmatched?.grade, "");
+        assert.equal(calls, 2);
+      } finally {
+        globalThis.fetch = originalFetch;
+        if (originalModel === undefined) delete process.env.OLLAMA_MODEL;
+        else process.env.OLLAMA_MODEL = originalModel;
+      }
     });
     // Reproduce installations whose migration 003 predates the missing-fields column.
     await pool.query("DROP VIEW extrator.approved_question_exports");

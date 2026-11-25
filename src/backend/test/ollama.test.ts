@@ -57,7 +57,7 @@ test("post-extraction pedagogical classification lifecycle", async t => {
       await writeFile(file, JSON.stringify(old));
       globalThis.fetch = async () => response({ suggestions: [suggestion] });
       await request(app).post(url);
-      const job = await done(url); assert.equal(job.version, 8);
+      const job = await done(url); assert.equal(job.version, 9);
       assert.equal("bnccSkills" in job.suggestions[0], false);
     });
     await t.test("classifies one question at a time, retries timeout and resumes partial results", async () => {
@@ -146,18 +146,21 @@ test("post-extraction pedagogical classification lifecycle", async t => {
       const original = { ...parsed.questions[0]!, prompt: "Início " + "x".repeat(7000) + " final?", pedagogy: { grade: "1º ano" } };
       globalThis.fetch = async (_url, init) => {
         const body = JSON.parse(String(init?.body));
-        assert.equal(body.options.num_ctx, 2048); assert.equal(body.options.num_gpu, 16); assert.equal(body.options.num_predict, 192);
+        assert.equal(body.options.num_ctx, 3072); assert.equal(body.options.num_gpu, 16); assert.equal(body.options.num_predict, 192);
         const input = JSON.parse(body.messages[1].content)[0];
         assert.ok(input.prompt.length < 2100); assert.ok(input.prompt.endsWith("final?"));
         await new Promise(resolve => setTimeout(resolve, 5));
         return response({ suggestions: [{ ...suggestion, grade: "9º ano", area: "Área inventada" }] });
       };
       process.env.OLLAMA_TARGET_MS = "1"; process.env.OLLAMA_NUM_GPU = "16";
-      const [result] = await classifyPedagogy([original]);
-      delete process.env.OLLAMA_TARGET_MS; delete process.env.OLLAMA_NUM_GPU;
-      assert.equal(result!.grade, "1º ano"); assert.equal(result!.area, "Matemática");
-      assert.ok(result!.processingMs! >= 5); assert.equal(result!.targetMet, false);
-      assert.equal(original.prompt.length, 7014);
+      try {
+        const [result] = await classifyPedagogy([original]);
+        assert.equal(result!.grade, "1º ano"); assert.equal(result!.area, "Matemática");
+        assert.ok(result!.processingMs! >= 5); assert.equal(result!.targetMet, false);
+        assert.equal(original.prompt.length, 7014);
+      } finally {
+        delete process.env.OLLAMA_TARGET_MS; delete process.env.OLLAMA_NUM_GPU;
+      }
     });
     await t.test("science refinement is bounded and keeps uncertainty when the retry fails", async () => {
       let calls=0;

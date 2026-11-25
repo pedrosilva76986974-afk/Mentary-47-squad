@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-export const CLASSIFICATION_VERSION = 8;
+export const CLASSIFICATION_VERSION = 9;
 
 /** JSONB reorders object keys. Compare content, preserving array/alternative order. */
 export function classificationSnapshotHash(value: unknown): string {
