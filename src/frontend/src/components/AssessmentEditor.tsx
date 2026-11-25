@@ -2,6 +2,7 @@ import { newQuestion } from "../utils/assessment-input.js";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { AssessmentInput } from "../types/assessment.js";
 import { readApiResponse } from "../utils/api-response.js";
+import { BnccSkillEditor, type BnccSkillEditorHandle } from "./BnccSkills.js";
 import { QuestionIllustrations } from "./QuestionIllustrations.js";
 
 export function AssessmentEditor({
@@ -19,9 +20,6 @@ export function AssessmentEditor({
 }) {
   const [input, setInput] = useState(() => structuredClone(initial));
   const [questionIndex, setQuestionIndex] = useState(0);
-  const [bncc, setBncc] = useState<Record<string, string>>(() =>
-    Object.fromEntries(initial.questions.map((q) => [q.id, (q.bnccSkills ?? []).join(", ")])),
-  );
   const [studentPage, setStudentPage] = useState(0);
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
@@ -30,12 +28,10 @@ export function AssessmentEditor({
   const editorHeading = useRef<HTMLHeadingElement>(null);
   const editorForm = useRef<HTMLFormElement>(null);
   const editorError = useRef<HTMLParagraphElement>(null);
+  const bnccEditor = useRef<BnccSkillEditorHandle>(null);
   const requestedFocus = useRef<string>(undefined);
   const question = input.questions[questionIndex]!;
-  const dirty =
-    !!reason.trim() ||
-    JSON.stringify(input) !== JSON.stringify(initial) ||
-    initial.questions.some((q) => (bncc[q.id] ?? "") !== (q.bnccSkills ?? []).join(", "));
+  const dirty = !!reason.trim() || JSON.stringify(input) !== JSON.stringify(initial);
 
   useEffect(() => {
     editorHeading.current?.focus();
@@ -63,6 +59,7 @@ export function AssessmentEditor({
         dirty &&
         anchor &&
         !anchor.hasAttribute("download") &&
+        !anchor.getAttribute("href")?.startsWith("#") &&
         !window.confirm("Sair e descartar as alterações não salvas da avaliação?")
       ) {
         event.preventDefault();
@@ -85,25 +82,27 @@ export function AssessmentEditor({
     }));
   }
   function payload() {
+    const committedCodes = bnccEditor.current?.commitPendingCodes();
+    if (committedCodes === null) return null;
     return {
       ...input,
       questions: input.questions.map((q) => {
-        const { bnccSkills: _skills, descriptor: _descriptor, ...content } = q;
-        const skills = (bncc[q.id] ?? (q.bnccSkills ?? []).join(", "))
-          .split(",")
-          .map((value) => value.trim())
-          .filter(Boolean);
+        const { bnccSkills, descriptor, ...content } = q;
+        const codes = q.id === question.id && committedCodes ? committedCodes : bnccSkills ?? [];
+        const skills = [...new Set(codes.map((value) => value.trim()).filter(Boolean))];
         return {
           ...content,
-          ...(skills.length ? { bnccSkills: [...new Set(skills)] } : {}),
-          ...(q.descriptor?.trim() ? { descriptor: q.descriptor.trim() } : {}),
+          ...(skills.length ? { bnccSkills: skills } : {}),
+          ...(descriptor?.trim() ? { descriptor: descriptor.trim() } : {}),
         };
       }),
     };
   }
   function downloadDraft() {
+    const draft = payload();
+    if (!draft) return;
     const url = URL.createObjectURL(
-      new Blob([JSON.stringify(payload(), null, 2)], { type: "application/json" }),
+      new Blob([JSON.stringify(draft, null, 2)], { type: "application/json" }),
     );
     const link = document.createElement("a");
     link.href = url;
@@ -114,6 +113,8 @@ export function AssessmentEditor({
   async function save(event: FormEvent) {
     event.preventDefault();
     if (saving) return;
+    const draft = payload();
+    if (!draft) return;
     const invalidQuestion = input.questions.findIndex(
       (q) =>
         !q.prompt.trim() ||
@@ -155,9 +156,7 @@ export function AssessmentEditor({
       const response = await fetch(id ? `/assessments/${encodeURIComponent(id)}` : "/assessments", {
         method: id ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(
-          id ? { payload: payload(), expectedRevision: revision, reason } : payload(),
-        ),
+        body: JSON.stringify(id ? { payload: draft, expectedRevision: revision, reason } : draft),
       });
       if (response.status === 409) setConflict(true);
       const result = await readApiResponse<{ id: string }>(response);
@@ -360,15 +359,14 @@ export function AssessmentEditor({
                   ))}
                 </select>
               </label>
-              <label>
-                Habilidades BNCC (separadas por vírgula)
-                <input
-                  value={bncc[question.id] ?? (question.bnccSkills ?? []).join(", ")}
-                  onChange={({ currentTarget }) =>
-                    setBncc((current) => ({ ...current, [question.id]: currentTarget.value }))
-                  }
-                />
-              </label>
+              <BnccSkillEditor
+                key={question.id}
+                ref={bnccEditor}
+                selected={question.bnccSkills ?? []}
+                onChange={(bnccSkills) =>
+                  changeQuestion({ bnccSkills: bnccSkills.length ? bnccSkills : undefined })
+                }
+              />
               <label>
                 Descritor (opcional)
                 <input
@@ -554,10 +552,10 @@ export function AssessmentEditor({
             </label>
           )}
           <div className="dashboard-actions">
-            <button type="submit" className="filter-primary">
+            <button type="submit" className="filter-primary" data-commit-bncc="">
               {saving ? "Salvando…" : id ? "Salvar nova versão" : "Salvar e corrigir avaliação"}
             </button>
-            <button type="button" onClick={downloadDraft}>
+            <button type="button" data-commit-bncc="" onClick={downloadDraft}>
               Baixar rascunho
             </button>
           </div>

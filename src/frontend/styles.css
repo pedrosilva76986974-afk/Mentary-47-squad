@@ -419,6 +419,7 @@ h2 { margin: 0; font-size: 21px; font-weight: 800; letter-spacing: -0.4px; }
 .bank-selection { padding:15px 0; border-block:1px solid #e5dfed; }
 .bank-question { margin:20px 0; padding:22px; border:1px solid #e7e1f1; border-radius:12px; }
 .bank-tags { color:#66528f; font-size:13px; }
+.bank-tags:not(:empty) { display:grid; gap:8px; margin:12px 0; }
 .bank-select-label { display:flex; align-items:center; gap:10px; margin:15px 0; font-size:13px; }
 .bank-select-label input { width:18px; height:18px; accent-color:#7052c7; }
 .bank-panel details { margin:16px 0; line-height:1.7; }
@@ -428,12 +429,35 @@ h2 { margin: 0; font-size: 21px; font-weight: 800; letter-spacing: -0.4px; }
 .question-source img { max-width:100%; height:auto; }
 @container workspace (max-width:700px) { .bank-panel { padding:16px; margin-top:20px; } .bank-filters { grid-template-columns:1fr; } .source-crop-fields { grid-template-columns:1fr; } .bank-question { padding:14px; } }
 .question-illustrations { display:grid; gap:12px; margin:12px 0; }
-.bncc-lookup ul { max-height:18rem; overflow:auto; margin:0; padding:0; list-style:none; }
-.bncc-lookup li { padding:8px 0; }
-.bncc-lookup p { margin:4px 0 0; }
-.bncc-selected { margin:0; padding:0; list-style:none; color:#49376b; font-size:13px; }
-.bncc-selected li { display:grid; gap:4px; margin-bottom:6px; padding:10px 12px; border-radius:8px; background:#f0eaf9; }
-.bncc-selected p { margin:0; line-height:1.45; }
+.search-field { position:relative; display:block; min-width:0; }
+.search-field > .brand-icon--search { position:absolute; pointer-events:none; top:50%; inset-inline-start:12px; transform:translateY(-50%); }
+.search-field > input { width:100%; padding-inline-start:40px; }
+.search-action { display:inline-flex; align-items:center; justify-content:center; gap:8px; }
+.bncc-editor { grid-column:1 / -1; min-width:0; padding:12px; margin:12px 0 0; border:1px solid; border-radius:12px; font-size:.8125rem; }
+.bncc-editor legend { padding-inline:6px; font-size:.875rem; font-weight:750; }
+.bncc-field-label { display:grid; min-width:0; gap:6px; font-weight:700; }
+.bncc-editor input { min-height:44px; min-width:0; max-width:100%; padding-block:8px; border:1px solid; border-radius:8px; font:inherit; }
+.bncc-help, .bncc-catalog-status, .bncc-notice { margin:0; font-size:.8125rem; line-height:1.5; overflow-wrap:anywhere; }
+.bncc-help { margin-top:6px; }
+.bncc-catalog-status:not(:empty), .bncc-notice:not(:empty) { margin-block:8px; }
+.bncc-editor > .bncc-help, .bncc-selected ~ .bncc-lookup { margin-top:12px; }
+.bncc-selected, .bncc-results, .bncc-code-list { margin:0; padding:0; list-style:none; }
+.bncc-selected, .bncc-results { display:grid; gap:8px; }
+.bncc-results { max-height:24rem; overflow:auto; padding:4px; scrollbar-width:thin; }
+.bncc-code-list { display:flex; flex-wrap:wrap; gap:4px 6px; min-width:0; }
+.bncc-code-list li { padding:3px 8px; border:1px solid; border-radius:7px; font-size:.75rem; font-weight:700; overflow-wrap:anywhere; }
+.bncc-skill { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:start; padding:10px; border:1px solid; border-radius:10px; }
+.bncc-skill-badge { justify-self:start; min-width:0; max-width:100%; padding:5px 8px; border-radius:6px; line-height:1.4; overflow-wrap:anywhere; }
+.bncc-skill-meta > span::before { content:"·"; margin-inline:.35em; }
+.bncc-skill p { grid-column:1 / -1; margin:0; font-size:.8125rem; line-height:1.6; overflow-wrap:anywhere; }
+.bncc-editor button { min-height:44px; padding:8px 12px; border:1px solid; border-radius:8px; font:inherit; font-weight:700; cursor:pointer; }
+.bncc-editor button[aria-disabled="true"], .bncc-editor button:disabled { opacity:.65; cursor:not-allowed; }
+.bncc-editor .bncc-remove { min-width:44px; padding:0; font-size:1.25rem; line-height:1; }
+.bncc-result button { justify-self:start; }
+.bncc-manual { margin:12px 0 0; border-top:1px solid; }
+.bncc-manual summary { min-height:44px; width:fit-content; padding-block:12px; cursor:pointer; font-weight:700; }
+.bncc-code-entry { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+.bncc-code-entry input { flex:1 1 170px; padding-inline:10px; }
 .question-illustrations img { display:block; max-width:100%; max-height:420px; width:auto; height:auto; object-fit:contain; border:1px solid #eee8f5; border-radius:8px; }
 
 /* Dashboard: application scope stays visible while switching analysis views. */

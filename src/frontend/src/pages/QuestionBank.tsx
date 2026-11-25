@@ -2,6 +2,8 @@ import type { AssessmentInput } from "../types/assessment.js";
 import { assessmentFromBank } from "../utils/assessment-from-bank.js";
 import { subscribeToBankUpdates } from "../utils/bank-updates.js";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { BnccCodeList, BnccSkillList } from "../components/BnccSkills.js";
+import { BrandIcon } from "../components/BrandIcon.js";
 import { QuestionIllustrations } from "../components/QuestionIllustrations.js";
 import { questionIllustrations, type IllustrationSource } from "../utils/question-illustrations.js";
 import { readApiResponse } from "../utils/api-response.js";
@@ -32,9 +34,32 @@ const fields = [
   { key: "discipline", label: "Disciplina" },
   { key: "grade", label: "Ano/série" },
   { key: "topic", label: "Tema" },
-  { key: "bncc", label: "Habilidade BNCC" },
+  { key: "bncc", label: "Código da habilidade BNCC", placeholder: "Ex.: EF09MA14" },
   { key: "descriptor", label: "Descritor" },
 ];
+
+function BankQuestionPedagogy({ answerKey, pedagogy }: Pick<BankQuestion, "answerKey" | "pedagogy">) {
+  const [open, setOpen] = useState(false);
+  const difficultyLabels: Record<string, string> = {
+    easy: "Fácil",
+    medium: "Média",
+    hard: "Difícil",
+  };
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>Gabarito e informações pedagógicas</summary>
+      <p>Gabarito: {answerKey}</p>
+      <p>Descritor: {pedagogy.descriptor || "Não informado"}</p>
+      <p>Dificuldade: {difficultyLabels[pedagogy.difficulty ?? ""] ?? "Não definida"}</p>
+      {open && (
+        pedagogy.bnccSkills?.length
+          ? <BnccSkillList selected={pedagogy.bnccSkills} />
+          : <p>Habilidades BNCC: não informadas.</p>
+      )}
+    </details>
+  );
+}
+
 export function QuestionBank({
   onCreateAssessment,
 }: {
@@ -102,6 +127,7 @@ export function QuestionBank({
     return () => controller.abort();
   }, [query, page, attempt]);
   const appliedFilters = new URLSearchParams(query);
+  const appliedTerm = appliedFilters.get("q");
   appliedFilters.delete("q");
   const advancedFilterCount = [...appliedFilters.keys()].length;
   const hasFilters = !!query || Object.values(filters).some(Boolean);
@@ -183,17 +209,20 @@ export function QuestionBank({
           <div className="bank-search-primary">
             <label className="question-edit-field">
               <span>Pesquisar enunciado</span>
-              <input
-                ref={searchInput}
-                type="search"
-                placeholder="Ex.: frações equivalentes"
-                maxLength={250}
-                value={filters.q ?? ""}
-                onChange={(e) => {
-                  const value = e.currentTarget.value;
-                  setFilters((current) => ({ ...current, q: value }));
-                }}
-              />
+              <span className="search-field">
+                <BrandIcon name="search" />
+                <input
+                  ref={searchInput}
+                  type="search"
+                  placeholder="Ex.: frações equivalentes"
+                  maxLength={250}
+                  value={filters.q ?? ""}
+                  onChange={(e) => {
+                    const value = e.currentTarget.value;
+                    setFilters((current) => ({ ...current, q: value }));
+                  }}
+                />
+              </span>
             </label>
             <div className="bank-actions">
               <button type="submit" className="filter-primary">Pesquisar</button>
@@ -217,6 +246,7 @@ export function QuestionBank({
                   <span>{field.label}</span>
                   <input
                     maxLength={250}
+                    placeholder={field.placeholder}
                     value={filters[field.key] ?? ""}
                     onChange={(e) => {
                       const value = e.currentTarget.value;
@@ -307,8 +337,12 @@ export function QuestionBank({
           <p className="list-status" role="status">
             {loading && "Consultando questões…"}
             {!loading && error && result && "Exibindo a última consulta concluída."}
-            {!loading && !error && result &&
-              (result.total === 1 ? "1 questão encontrada" : `${result.total} questões encontradas`)}
+            {!loading && !error && result && (
+              <>
+                {result.total === 1 ? "1 questão encontrada" : `${result.total} questões encontradas`}
+                {appliedTerm && ` para “${appliedTerm}”`}
+              </>
+            )}
           </p>
           <button
             className="filter-secondary"
@@ -361,12 +395,12 @@ export function QuestionBank({
               />
               Selecionar questão
             </label>
-            <p className="bank-tags">
-              {[question.pedagogy.discipline, question.pedagogy.grade, question.pedagogy.topic,
-                question.pedagogy.bnccSkills?.length ? `BNCC ${question.pedagogy.bnccSkills.join(", ")}` : undefined]
+            <div className="bank-tags">
+              {[question.pedagogy.discipline, question.pedagogy.grade, question.pedagogy.topic]
                 .filter(Boolean)
-                .join(" · ") || "Metadados não informados"}
-            </p>
+                .join(" · ")}
+              <BnccCodeList selected={question.pedagogy.bnccSkills ?? []} />
+            </div>
             <p className="question-text">{question.prompt}</p>
             <QuestionIllustrations figures={questionIllustrations(question.sources)} imageClassName="bank-visual" />
             <ul className="question-alternatives">
@@ -376,22 +410,7 @@ export function QuestionBank({
                 </li>
               ))}
             </ul>
-            <details>
-              <summary>Gabarito e informações pedagógicas</summary>
-              <p>Gabarito: {question.answerKey}</p>
-              <p>Descritor: {question.pedagogy.descriptor || "Não informado"}</p>
-              <p>BNCC: {question.pedagogy.bnccSkills?.join(", ") || "Não informada"}</p>
-              <p>
-                Dificuldade:{" "}
-                {(
-                  {
-                    easy: "Fácil",
-                    medium: "Média",
-                    hard: "Difícil",
-                  } as Record<string, string>
-                )[question.pedagogy.difficulty ?? ""] ?? "Não definida"}
-              </p>
-            </details>
+            <BankQuestionPedagogy answerKey={question.answerKey} pedagogy={question.pedagogy} />
             <details>
               <summary>Origens ({question.sources.length})</summary>
               {question.sources.map((source, i) => (

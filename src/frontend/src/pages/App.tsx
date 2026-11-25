@@ -7,6 +7,7 @@ import { classificationProgress, CLASSIFICATION_VERSION, shouldRestartClassifica
 import type { Question, ReviewUpdate, UploadResult, Feedback, PedagogicalJob } from "../types/review.js";
 import { clearSavedDraft, createQuestionDraft, draftStorageKey, serializeReviewDraft, parseReviewDraft, rebaseDraftAfterStructure, recoverableDrafts, type SavedReviewDraft } from "../utils/review-draft.js";
 import { PedagogyFields } from "../components/PedagogyFields.js";
+import { BnccCodeList, type BnccSkillEditorHandle } from "../components/BnccSkills.js";
 import { BrandIcon } from "../components/BrandIcon.js";
 import { VisualSourceEditor } from "../components/VisualSourceEditor.js";
 import { QuestionIllustrations } from "../components/QuestionIllustrations.js";
@@ -78,12 +79,12 @@ function identifierLabel(method: NonNullable<UploadResult["identification"]>["me
 
 function QuestionClassificationSummary({ pedagogy, suggested }: { pedagogy: ReviewUpdate["pedagogy"]; suggested: boolean }) {
   const fields = [pedagogy.discipline, pedagogy.grade, pedagogy.topic].filter(Boolean).join(" · ");
-  const skills = pedagogy.bnccSkills?.join(", ");
-  if (!fields && !skills && !suggested) return null;
+  const skills = pedagogy.bnccSkills ?? [];
+  if (!fields && !skills.length && !suggested) return null;
   return (
     <div className="question-classification-summary">
       {fields && <strong>{fields}</strong>}
-      {skills ? <span>BNCC {skills}</span> : suggested && <span>BNCC sem sugestão</span>}
+      {skills.length ? <BnccCodeList selected={skills} /> : suggested && <span>BNCC sem sugestão</span>}
       {suggested && <span>Sugestão do Ollama · revise e salve</span>}
     </div>
   );
@@ -91,6 +92,7 @@ function QuestionClassificationSummary({ pedagogy, suggested }: { pedagogy: Revi
 
 function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id: string | undefined) => void }) {
   const fileInput = useRef<HTMLInputElement>(null);
+  const bnccEditor = useRef<BnccSkillEditorHandle>(null);
   const submitButton = useRef<HTMLButtonElement>(null);
   const uploadHeading = useRef<HTMLHeadingElement>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
@@ -474,7 +476,12 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
 
   async function saveQuestion(question: Question, status?: Question["status"]): Promise<void> {
     if (!result || savingQuestion || deleting || busy) return;
-    const draft = questionDraft(question);
+    const pendingSkills = bnccEditor.current?.commitPendingCodes();
+    if (pendingSkills === null) return;
+    const currentDraft = questionDraft(question);
+    const draft = pendingSkills
+      ? { ...currentDraft, pedagogy: { ...currentDraft.pedagogy, bnccSkills: pendingSkills } }
+      : currentDraft;
     setQuestionFeedback(null);
     setSaving({
       questionId: question.id,
@@ -1089,6 +1096,7 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
                               <p className="feedback warning" role="status" key={warning}>{warning}</p>
                             ))}
                             <PedagogyFields
+                              bnccEditorRef={bnccEditor}
                               pedagogy={questionDraft(question).pedagogy}
                               onChange={(change) =>
                                 setQuestionDrafts((current) => {
@@ -1141,6 +1149,7 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
                           <div className="question-actions">
                             <button
                               type="button"
+                              data-commit-bncc=""
                               onClick={() => void saveQuestion(question)}
                               disabled={!!saving || busy}
                             >
@@ -1148,6 +1157,7 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
                             </button>
                             <button
                               type="button"
+                              data-commit-bncc=""
                               onClick={() => void saveQuestion(question, "pending_review")}
                               disabled={!!saving || busy}
                             >
@@ -1155,6 +1165,7 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
                             </button>
                             <button
                               type="button"
+                              data-commit-bncc=""
                               onClick={() => void saveQuestion(question, "approved")}
                               disabled={!!saving || busy}
                             >
@@ -1162,6 +1173,7 @@ function App({ active, onReviewChange }: { active: boolean; onReviewChange: (id:
                             </button>
                             <button
                               type="button"
+                              data-commit-bncc=""
                               onClick={() => void saveQuestion(question, "rejected")}
                               disabled={!!saving || busy}
                             >

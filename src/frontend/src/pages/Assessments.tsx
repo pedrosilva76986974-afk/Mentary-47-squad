@@ -5,6 +5,7 @@ import { AssessmentDashboard, AssessmentComparison } from "../components/Assessm
 import { formatPercentage as percent } from "../utils/assessment-dashboard.js";
 import { demoAssessments } from "../utils/assessment-demo.js";
 import { AssessmentEditor } from "../components/AssessmentEditor.js";
+import { BrandIcon } from "../components/BrandIcon.js";
 import { newAssessmentInput } from "../utils/assessment-input.js";
 import type { AssessmentInput } from "../types/assessment.js";
 
@@ -411,7 +412,10 @@ export function Assessments({
             </p>
           )}
           <div className="bank-actions">
-            <button type="submit" className="filter-primary">Aplicar filtros</button>
+            <button type="submit" className="filter-primary search-action">
+              <BrandIcon name="search" />
+              Aplicar filtros
+            </button>
             <button
               type="button"
               className="filter-secondary"

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { BrandIcon } from "../components/BrandIcon.js";
 import { readApiResponse } from "../utils/api-response.js";
 import { notifyQuestionBankChanged, subscribeToBankUpdates } from "../utils/bank-updates.js";
 
@@ -152,14 +153,17 @@ export function Extractions() {
         <form className="extraction-search" role="search" aria-label="Extrações" onSubmit={search}>
           <label>
             Buscar pelo nome do arquivo ou identificador
-            <input
-              ref={searchInput}
-              type="search"
-              maxLength={200}
-              value={draft}
-              onChange={({ currentTarget }) => setDraft(currentTarget.value)}
-              placeholder="Ex.: atividade de matemática"
-            />
+            <span className="search-field">
+              <BrandIcon name="search" />
+              <input
+                ref={searchInput}
+                type="search"
+                maxLength={200}
+                value={draft}
+                onChange={({ currentTarget }) => setDraft(currentTarget.value)}
+                placeholder="Ex.: atividade de matemática"
+              />
+            </span>
           </label>
           <div className="bank-actions">
             <button type="submit" className="filter-primary">Pesquisar</button>
@@ -202,8 +206,12 @@ export function Extractions() {
         <p className="list-status" role="status">
           {loading && "Consultando extrações…"}
           {!loading && error && data && "Exibindo a última consulta concluída."}
-          {!loading && !error && data &&
-            (data.total === 1 ? "1 extração encontrada" : `${data.total} extrações encontradas`)}
+          {!loading && !error && data && (
+            <>
+              {data.total === 1 ? "1 extração encontrada" : `${data.total} extrações encontradas`}
+              {query && ` para “${query}”`}
+            </>
+          )}
         </p>
         {!!data?.unavailableCount && (
           <p role="status">

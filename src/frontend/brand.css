@@ -316,7 +316,7 @@ h1,h2 { font-family:"ADLaM Display","Montserrat",sans-serif; font-weight:400; le
 .page-heading > p, .page-heading > div > p { margin:0; color:var(--brand-soft); line-height:1.6; }
 .page-heading .dashboard-actions, .list-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; }
 .list-toolbar { justify-content:space-between; margin-block:16px 8px; }
-.list-status { color:var(--brand-soft); font-size:.875rem; line-height:1.55; }
+.list-status { min-width:0; color:var(--brand-soft); font-size:.875rem; line-height:1.55; overflow-wrap:anywhere; }
 .list-toolbar .list-status { margin:0; }
 .bank-search { margin-bottom:20px; }
 .bank-search-primary { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:end; }
@@ -350,6 +350,30 @@ h1,h2 { font-family:"ADLaM Display","Montserrat",sans-serif; font-weight:400; le
   .bank-search-primary .bank-actions { width:100%; }
   .dashboard-panel .assessment-filters { grid-template-columns:1fr; }
 }
+
+.brand-icon--search { width:18px; height:18px; color:inherit; background:transparent; border:0; }
+.search-field > .brand-icon--search { color:#7052a2; }
+.bank-panel .search-field > .brand-icon--search, .extraction-search .search-field > .brand-icon--search { color:#a8f1ff; }
+.bncc-editor { border-color:#ded5ed; background:#faf8ff; color:var(--ink); }
+.bncc-editor input { border-color:#b6a8d7; background:#fff; color:var(--ink); }
+.bncc-editor input[aria-invalid="true"] { border-color:#a3322b; }
+.bncc-skill { border-color:#ded5ed; background:#fff; color:var(--ink); }
+.bncc-code-list li, .bncc-skill-badge { border-color:#d7c7ed; background:#eee6fa; color:#49318a; }
+.bncc-help, .bncc-catalog-status { color:#5f5273; }
+.bncc-notice { color:#28603b; }
+.bncc-manual { border-color:#ded5ed; color:#503894; }
+.bncc-editor button { border-color:#cfc4e8; background:#f3edfb; color:#503894; }
+.bncc-editor button:hover:not(:disabled, [aria-disabled="true"]) { background:#eee6fa; border-color:#987dc9; }
+.bank-panel .bncc-editor { border-color:var(--brand-border); background:var(--brand-glass); color:var(--brand-text); }
+.bank-panel .bncc-editor input { border-color:#ffffff38; background:#2b1c70; color:var(--brand-text); }
+.bank-panel .bncc-editor input[aria-invalid="true"] { border-color:#fb9ca9; }
+.bank-panel .bncc-skill { border-color:var(--brand-border); background:#ffffff0d; color:var(--brand-text); }
+.bank-panel :is(.bncc-skill-badge, .bncc-code-list li) { border-color:#68dbff45; background:#68dbff12; color:#a8f1ff; }
+.bank-panel :is(.bncc-help, .bncc-catalog-status) { color:var(--brand-soft); }
+.bank-panel .bncc-notice { color:var(--lime); }
+.bank-panel .bncc-manual { margin-block:12px 0; border-color:var(--brand-border); color:var(--brand-text); }
+.bank-panel .bncc-editor button { border-color:var(--brand-border); background:#ffffff0d; color:var(--brand-text); }
+.bank-panel .bncc-editor button:hover:not(:disabled, [aria-disabled="true"]) { background:#ffffff1a; border-color:#ffffff60; }
 .extracted-images { padding: 1rem; }
 .extracted-image-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,240px),1fr)); gap: 1rem; }
 .extracted-image-grid figure { margin: 0; padding: .85rem; border: 1px solid #e1d9ee; border-radius: 12px; background: white; }
