@@ -4,6 +4,21 @@ import { DocumentValidationError } from "../services/document-validation.service
 
 export const bnccRouter = Router();
 bnccRouter.get("/", async (req, res) => {
+  if (req.query.codes !== undefined) {
+    if (typeof req.query.codes !== "string") throw new DocumentValidationError("Informe os códigos separados por vírgula.");
+    const codes = [...new Set(req.query.codes.split(",").map(code => code.trim().toUpperCase()).filter(Boolean))];
+    if (codes.length > 20 || codes.some(code => code.length > 100)) {
+      throw new DocumentValidationError("Informe até 20 códigos de até 100 caracteres.");
+    }
+    await initializeDatabase();
+    const { rows: skills } = await getDatabasePool().query(`
+      SELECT code, description, stage, years, component, sheet, row_number AS "row"
+      FROM extrator.bncc_skills WHERE code = ANY($1::text[])
+      ORDER BY array_position($1::text[], code)
+    `, [codes]);
+    res.json({ skills });
+    return;
+  }
   const query = req.query.q;
   if (typeof query !== "string" || query.trim().length > 120) {
     throw new DocumentValidationError("Informe uma busca de até 120 caracteres.");

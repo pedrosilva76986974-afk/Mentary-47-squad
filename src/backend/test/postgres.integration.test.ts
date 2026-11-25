@@ -49,6 +49,9 @@ test("real PostgreSQL migrations, round trip, rollback and export", {
       const plain = await request(app).get("/bncc").query({ q: "matematica" }).expect(200);
       assert.equal(plain.body.skills.length, 20);
       assert.deepEqual(plain.body, accented.body);
+      const exact = await request(app).get("/bncc").query({ codes: "ef09ma14,INEXISTENTE,EF01MA01,EF09MA14" }).expect(200);
+      assert.deepEqual(exact.body.skills.map((skill: { code: string }) => skill.code), ["EF09MA14", "EF01MA01"]);
+      assert.match(exact.body.skills[0].description, /teorema de Pitágoras/);
     });
     await t.test("Ollama selects official skills and grade in the regular catalog-backed classification call", async () => {
       const prompt = "Em um triângulo retângulo com catetos de 5 e 12 cm, qual é o valor da hipotenusa?";

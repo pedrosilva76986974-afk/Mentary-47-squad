@@ -9,6 +9,45 @@ type Props = {
 };
 type Skill = { code: string; description: string; component: string; stage: string; years: string };
 
+function SelectedBnccSkills({ selected }: { selected: string[] }) {
+  const codes = [...new Set(selected.map(code => code.toUpperCase()))];
+  const lookup = codes.filter(code => code.length <= 100).slice(0, 20).join(",");
+  const [result, setResult] = useState<{ lookup: string; skills: Skill[]; failed?: boolean }>();
+  useEffect(() => {
+    if (!lookup) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      void fetch(`/bncc?${new URLSearchParams({ codes: lookup })}`, { signal: controller.signal })
+        .then(readApiResponse<{ skills: Skill[] }>)
+        .then(({ skills }) => { if (!controller.signal.aborted) setResult({ lookup, skills }); })
+        .catch(() => { if (!controller.signal.aborted) setResult({ lookup, skills: [], failed: true }); });
+    }, 200);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [lookup]);
+  if (!codes.length) return null;
+  if (lookup && result?.lookup !== lookup) return <p role="status">Consultando os códigos no catálogo…</p>;
+  if (lookup && result?.failed) return <p role="status">Não foi possível consultar o catálogo da BNCC.</p>;
+
+  return (
+    <ul className="bncc-selected" aria-label="Habilidades selecionadas no catálogo">
+      {codes.map(code => {
+        const skill = lookup ? result?.skills.find(item => item.code === code) : undefined;
+        return (
+          <li key={code}>
+            <strong>{code}</strong>
+            {skill ? (
+              <>
+                <span>{skill.component} · {skill.stage === "EF" ? "Ensino Fundamental" : "Ensino Médio"} · {/[,;]/.test(skill.years) ? `Anos ${skill.years.replace(/;/g, ",")}` : `${skill.years} ano`}</span>
+                <p>{skill.description}</p>
+              </>
+            ) : <p>Código não encontrado no catálogo importado.</p>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function BnccLookup({ selected, onSelect }: { selected: string[]; onSelect: (code: string) => void }) {
   const [query, setQuery] = useState("");
   const [result, setResult] = useState<{ skills: Skill[]; error?: string }>();
@@ -31,7 +70,7 @@ function BnccLookup({ selected, onSelect }: { selected: string[]; onSelect: (cod
     <div className="question-edit-field bncc-lookup">
       <label>
         <span>Pesquisar no catálogo da BNCC</span>
-        <input type="search" value={query} maxLength={120} onChange={event => {
+        <input type="search" placeholder="Ex.: EF09MA14 ou Pitágoras" value={query} maxLength={120} onChange={event => {
           const value = event.currentTarget.value;
           setQuery(value);
           if (value.trim() !== term) setResult(undefined);
@@ -42,7 +81,7 @@ function BnccLookup({ selected, onSelect }: { selected: string[]; onSelect: (cod
           <ul aria-label="Habilidades encontradas">
             {result.skills.map(skill => (
               <li key={skill.code}>
-                <button type="button" disabled={selected.includes(skill.code) || selected.length >= 20}
+                <button type="button" disabled={selected.some(code => code.toUpperCase() === skill.code) || selected.length >= 20}
                   onClick={() => onSelect(skill.code)}>
                   {skill.code} · {skill.component} · {skill.stage} {skill.years}
                 </button>
@@ -74,6 +113,7 @@ function parseBnccText(value: string): string[] {
 export function PedagogyFields({ pedagogy, onChange }: Props) {
   // Preserve a comma while typing the next code; normalize only on blur or save.
   const [bnccText, setBnccText] = useState(() => pedagogy.bnccSkills?.join(", ") ?? "");
+  const selectedSkills = parseBnccText(bnccText);
   useEffect(() => {
     const stored = pedagogy.bnccSkills ?? [];
     if (JSON.stringify(stored) !== JSON.stringify(parseBnccText(bnccText))) {
@@ -109,8 +149,9 @@ export function PedagogyFields({ pedagogy, onChange }: Props) {
             onBlur={() => setBnccText(pedagogy.bnccSkills?.join(", ") ?? "")}
           />
         </label>
-        <BnccLookup selected={parseBnccText(bnccText)} onSelect={code => {
-          const bnccSkills = [...parseBnccText(bnccText), code];
+        <SelectedBnccSkills selected={selectedSkills} />
+        <BnccLookup selected={selectedSkills} onSelect={code => {
+          const bnccSkills = [...selectedSkills, code];
           setBnccText(bnccSkills.join(", "));
           onChange({ bnccSkills });
         }} />

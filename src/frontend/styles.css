@@ -431,6 +431,9 @@ h2 { margin: 0; font-size: 21px; font-weight: 800; letter-spacing: -0.4px; }
 .bncc-lookup ul { max-height:18rem; overflow:auto; margin:0; padding:0; list-style:none; }
 .bncc-lookup li { padding:8px 0; }
 .bncc-lookup p { margin:4px 0 0; }
+.bncc-selected { margin:0; padding:0; list-style:none; color:#49376b; font-size:13px; }
+.bncc-selected li { display:grid; gap:4px; margin-bottom:6px; padding:10px 12px; border-radius:8px; background:#f0eaf9; }
+.bncc-selected p { margin:0; line-height:1.45; }
 .question-illustrations img { display:block; max-width:100%; max-height:420px; width:auto; height:auto; object-fit:contain; border:1px solid #eee8f5; border-radius:8px; }
 
 /* Dashboard: application scope stays visible while switching analysis views. */
