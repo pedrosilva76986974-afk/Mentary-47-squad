@@ -24,7 +24,7 @@ app.use(express.static(frontendPath));
 // SPA fallback: client-side routes (/banco, /revisao, ...) serve the frontend entry point.
 app.get(/^\/(?!documents|questions|assessments|health)[^.]*$/, (req, res, next) => {
   if (!req.accepts("html")) return next();
-  res.sendFile(resolve(frontendPath, "index.html"), (error) => error && next());
+  res.sendFile("index.html", { root: frontendPath }, (error) => error && next());
 });
 app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   const bodyError = error as { type?: string } | null;

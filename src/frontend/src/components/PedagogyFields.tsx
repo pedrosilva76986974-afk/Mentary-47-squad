@@ -1,8 +1,10 @@
 import type { Question } from "../types/review.js";
-import { BnccSkillEditor } from "./BnccSkills.js";
+import type { Ref } from "react";
+import { BnccSkillEditor, type BnccSkillEditorHandle } from "./BnccSkills.js";
 
 type Pedagogy = NonNullable<Question["pedagogy"]>;
 type Props = {
+  bnccEditorRef?: Ref<BnccSkillEditorHandle>;
   pedagogy: Pedagogy;
   onChange: (change: Partial<Pedagogy>) => void;
 };
@@ -18,7 +20,7 @@ const detailFields = [
   { key: "topic", label: "Tema" },
 ] as const;
 
-export function PedagogyFields({ pedagogy, onChange }: Props) {
+export function PedagogyFields({ pedagogy, onChange, bnccEditorRef }: Props) {
   function textField(field: { key: Exclude<keyof Pedagogy, "bnccSkills" | "difficulty">; label: string }) {
     return (
       <label className="question-edit-field" key={field.key}>
@@ -37,6 +39,7 @@ export function PedagogyFields({ pedagogy, onChange }: Props) {
       <div className="pedagogy-fields">
         {detailFields.map(textField)}
         <BnccSkillEditor
+          ref={bnccEditorRef}
           selected={pedagogy.bnccSkills ?? []}
           onChange={(bnccSkills) => onChange({ bnccSkills })}
         />

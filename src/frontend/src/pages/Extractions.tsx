@@ -1,3 +1,4 @@
+import { Link } from "../lib/router.js";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { BrandIcon } from "../components/BrandIcon.js";
 import { readApiResponse } from "../utils/api-response.js";
@@ -111,9 +112,7 @@ export function Extractions() {
   }
   return (
     <div className="page-shell">
-      <main
-        id="main-content"
-        tabIndex={-1}
+      <div
         className="bank-panel extraction-history"
         aria-labelledby="extractions-title"
       >
@@ -122,9 +121,9 @@ export function Extractions() {
             <h1 id="extractions-title">Extrações e lixeira</h1>
             <p>Retome revisões anteriores e recupere extrações excluídas.</p>
           </div>
-          <a className="history-new-link" href="/">
+          <Link className="history-new-link" to="/extrator">
             Enviar material
-          </a>
+          </Link>
         </div>
         <div className="dashboard-views" role="group" aria-label="Situação das extrações">
           {(
@@ -200,7 +199,7 @@ export function Extractions() {
         {restored && (
           <div className="feedback success">
             <p role="status">Extração “{restored.fileName}” restaurada.</p>
-            <a href={`/?review=${encodeURIComponent(restored.id)}`}>Abrir revisão</a>
+            <Link to={`/revisao?review=${encodeURIComponent(restored.id)}`}>Abrir revisão</Link>
           </div>
         )}
         <p className="list-status" role="status">
@@ -235,7 +234,7 @@ export function Extractions() {
             <div className="empty-actions">
               {query && <button type="button" onClick={clearSearch}>Limpar busca</button>}
               {!query && state === "active" && (
-                <a className="history-new-link" href="/">Enviar material</a>
+                <Link className="history-new-link" to="/extrator">Enviar material</Link>
               )}
             </div>
           </div>
@@ -268,9 +267,9 @@ export function Extractions() {
               <div className="extraction-history-actions">
                 <small>ID: {entry.id}</small>
                 {state === "active" ? (
-                  <a href={`/?review=${encodeURIComponent(entry.id)}`}>
+                  <Link to={`/revisao?review=${encodeURIComponent(entry.id)}`}>
                     Abrir revisão <span aria-hidden="true">→</span>
-                  </a>
+                  </Link>
                 ) : (
                   <button type="button" disabled={!!restoring} onClick={() => void restore(entry)}>
                     {restoring === entry.id ? "Restaurando…" : "Restaurar extração"}
@@ -301,7 +300,7 @@ export function Extractions() {
             </button>
           </nav>
         )}
-      </main>
+      </div>
     </div>
   );
 }

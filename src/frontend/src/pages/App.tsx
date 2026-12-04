@@ -1,10 +1,18 @@
+import { ExtractedImages } from "../components/ExtractedImages.js";
+import { DeleteExtractionDialog } from "../components/DeleteExtractionDialog.js";
+import { ReviewChecklist, ReviewConflict } from "../components/ReviewAssistance.js";
+import { StructureOutcomes, structureOutcomeLabels } from "../components/StructureOutcomes.js";
+import type { BnccSkillEditorHandle } from "../components/BnccSkills.js";
+import { isStructuring, useQuestionStructure } from "../hooks/useQuestionStructure.js";
+import { notifyQuestionBankChanged } from "../utils/bank-updates.js";
+import { rebaseDraftAfterStructure } from "../utils/review-draft.js";
 import { classificationProgress, CLASSIFICATION_VERSION, shouldRestartClassification } from "../utils/classification-progress.js";
 import type { Question, ReviewUpdate, UploadResult, Feedback, PedagogicalJob } from "../types/review.js";
 import { clearSavedDraft, createQuestionDraft, draftStorageKey, serializeReviewDraft, parseReviewDraft, recoverableDrafts, type SavedReviewDraft } from "../utils/review-draft.js";
 import { PedagogyFields } from "../components/PedagogyFields.js";
 import { PageHeader } from "../components/ui.js";
 import { Icon } from "../components/Icon.js";
-import { Link } from "../lib/router.js";
+import { Link, navigate } from "../lib/router.js";
 import { methodLabel, recordDocument, useDocumentHistory } from "../lib/document-history.js";
 import { VisualSourceEditor } from "../components/VisualSourceEditor.js";
 import { SourceViewer } from "../components/SourceViewer.js";
@@ -128,6 +136,72 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
     } catch { setDraftWarning("Não foi possível guardar o rascunho neste navegador. Salve a revisão no servidor."); }
   }, [questionDrafts, keepDrafts, savedDraft, result?.origin.id]);
   const [savingQuestion, setSavingQuestion] = useState<string | null>(null);
+  const [conflict, setConflict] = useState<Question | null>(null);
+  useEffect(() => setConflict(null), [result?.origin.id]);
+  const [showImages, setShowImages] = useState(false);
+  useEffect(() => setShowImages(false), [result?.origin.id]);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deletionError, setDeletionError] = useState("");
+  const [removedExtraction, setRemovedExtraction] = useState<{ id: string; fileName: string } | null>(null);
+  const bnccEditor = useRef<BnccSkillEditorHandle>(null);
+  const { structure, structureDisconnected } = useQuestionStructure(result?.origin.id, result?.structureProgress);
+  const structuring = isStructuring(structure);
+  const outcomes = structure?.outcomes ?? [];
+  const questionOutcomes = new Map(outcomes.flatMap(outcome =>
+    outcome.questionId ? [[outcome.questionId, outcome] as const] : [],
+  ));
+  useEffect(() => {
+    if (!result || !structure?.changes.length || savingQuestion || deleting) return;
+    const changes = new Map(structure.changes.map(change => [change.question.id, change]));
+    const originals = result.questions.filter(question => (
+      question.id !== conflict?.id && question.revision &&
+      changes.get(question.id)?.beforeRevision === question.revision
+    ));
+    const existingIds = new Set(result.questions.map(question => question.id));
+    const recovered = structure.changes.filter(change => !change.beforeRevision && !existingIds.has(change.question.id));
+    if (!originals.length && !recovered.length) return;
+    const updates = new Map(originals.map(question => [question.id, changes.get(question.id)!.question]));
+    const rebaseDrafts = (drafts: Record<string, ReviewUpdate>) => {
+      let next = drafts;
+      for (const question of originals) {
+        const draft = drafts[question.id];
+        if (!draft) continue;
+        const rebased = rebaseDraftAfterStructure(draft, question, updates.get(question.id)!);
+        if (rebased !== draft) next = { ...next, [question.id]: rebased };
+      }
+      return next;
+    };
+    setQuestionDrafts(rebaseDrafts);
+    setSavedDraft(current => {
+      if (!current || current.documentId !== result.origin.id) return current;
+      const drafts = rebaseDrafts(current.drafts);
+      return drafts === current.drafts ? current : { ...current, drafts };
+    });
+    setResult(current => {
+      if (!current || current.origin.id !== result.origin.id) return current;
+      const questions = current.questions.map(question => (
+        question.revision === changes.get(question.id)?.beforeRevision
+          ? updates.get(question.id) ?? question
+          : question
+      ));
+      const knownIds = new Set(questions.map(question => question.id));
+      for (const { question } of recovered) {
+        if (knownIds.has(question.id)) continue;
+        knownIds.add(question.id);
+        questions.push(question);
+      }
+      if (questions.length > current.questions.length) {
+        const unknown = Number.MAX_SAFE_INTEGER;
+        questions.sort((a, b) =>
+          ((a.pageStart ?? unknown) - (b.pageStart ?? unknown)) || ((a.number ?? unknown) - (b.number ?? unknown)),
+        );
+        return { ...current, status: "pending_review", questionCount: questions.length, questions };
+      }
+      return questions.some((question, i) => question !== current.questions[i]) ? { ...current, questions } : current;
+    });
+  }, [result, structure, savingQuestion, deleting, conflict?.id]);
+
   const [classification, setClassification] = useState<PedagogicalJob | null>(null);
   const [analysisAttempt, setAnalysisAttempt] = useState(0);
   const appliedClassifications = useRef(new Set<string>());
@@ -313,8 +387,11 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
   }
 
   async function saveQuestion(question: Question, status?: Question["status"]): Promise<void> {
-    if (!result || savingQuestion) return;
-    const draft = questionDraft(question);
+    if (!result || savingQuestion || deleting || busy) return;
+    const pendingSkills = bnccEditor.current?.commitPendingCodes();
+    if (pendingSkills === null) return;
+    const base = questionDraft(question);
+    const draft = pendingSkills ? { ...base, pedagogy: { ...base.pedagogy, bnccSkills: pendingSkills } } : base;
     setSavingQuestion(question.id);
     try {
       const response = await fetch(`${result.reviewUrl}/questions/${encodeURIComponent(question.id)}`, {
@@ -325,11 +402,17 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
           ...(status ? { status } : {}),
         }),
       });
+      if (response.status === 409) {
+        const current = await fetch(result.reviewUrl).then((res) => readApiResponse<UploadResult>(res));
+        const remote = current.questions.find((item) => item.id === question.id);
+        if (remote) setConflict(remote);
+      }
       const payload = await readApiResponse<{
         questions?: Question[];
         publishedQuestionIds?: string[];
       }>(response);
 
+      notifyQuestionBankChanged();
       const classified = classification?.suggestions.find((s) => s.questionId === question.id);
       if (
         draft.prompt !== (question.prompt ?? question.text) ||
@@ -375,6 +458,56 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
     }
   }
 
+  async function deleteExtraction() {
+    if (!result?.origin.id || deleting || savingQuestion || busy) return;
+    const { id, fileName } = result.origin;
+    setDeleting(true);
+    setDeletionError("");
+    try {
+      const response = await fetch(`/documents/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ expectedRevisions: result.questions.map(({ id, revision }) => ({ id, revision })) }),
+      });
+      await readApiResponse(response);
+      setRemovedExtraction({ id, fileName });
+      setConfirmDelete(false);
+      setResult(null);
+      setQuestionDrafts({});
+      setSelectedFile(null);
+      setClassification(null);
+      navigate("/extrator", { replace: true });
+      notifyQuestionBankChanged();
+      try { localStorage.removeItem(draftStorageKey(id)); } catch {}
+      setFeedback(null);
+    } catch (error) {
+      setDeletionError(errorMessage(error));
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  async function undoDeletion() {
+    if (!removedExtraction || deleting || busy) return;
+    setDeleting(true);
+    setFeedback(null);
+    const documentUrl = `/documents/${encodeURIComponent(removedExtraction.id)}`;
+    const reviewUrl = `${documentUrl}/review`;
+    try {
+      await fetch(`${documentUrl}/restore`, { method: "POST" }).then(readApiResponse);
+      const response = await fetch(reviewUrl);
+      const payload = await readApiResponse<UploadResult & { sourceText?: string }>(response);
+      setResult({ ...payload, text: payload.sourceText ?? payload.text, questionCount: payload.questions.length, reviewUrl });
+      setRemovedExtraction(null);
+      navigate(`/revisao?review=${encodeURIComponent(payload.origin.id ?? "")}`);
+      setFeedback({ kind: "success", message: "Extração restaurada." });
+      notifyQuestionBankChanged();
+    } catch (error) {
+      setFeedback({ kind: "error", message: errorMessage(error) });
+    } finally {
+      setDeleting(false);
+    }
+  }
   const progress = classificationProgress(classification, result?.questions.length ?? 0);
 
   return (
@@ -386,6 +519,13 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
           description="Importe provas, listas e atividades. O texto é extraído do PDF ou por OCR em português, as questões são separadas e seguem para revisão humana antes de entrar no banco."
         />
       )}
+      {!result && removedExtraction && (
+        <section className="extraction-undo upload-notice">
+          <div role="status"><strong>Extração excluída</strong><p>{removedExtraction.fileName} · As questões publicadas continuam no banco.</p></div>
+          <button type="button" disabled={deleting || busy} onClick={() => void undoDeletion()}>{deleting ? "Restaurando…" : "Desfazer exclusão"}</button>
+        </section>
+      )}
+      {result && confirmDelete && <DeleteExtractionDialog fileName={result.origin.fileName} busy={deleting} error={deletionError} onCancel={() => setConfirmDelete(false)} onConfirm={() => void deleteExtraction()} />}
       {mode === "review" && !result && (
         <div className="review-empty">
           {loadingReview ? (
@@ -565,6 +705,27 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
                 <Link to="/extrator" className="new-document-button">
                   Importar outro documento
                 </Link>
+                <button type="button" className="extraction-delete-button" disabled={busy || !!savingQuestion || deleting} onClick={() => { setDeletionError(""); setConfirmDelete(true); }}>Excluir extração</button>
+              {(structure || structureDisconnected) && (
+                <div className="structure-progress" role="status">
+                  {structureDisconnected ? (
+                    <p>Reconectando para acompanhar a organização. A revisão continua disponível.</p>
+                  ) : structure && (
+                    <>
+                      <p>
+                        <strong>{structuring ? "Organizando questões com Ollama" : "Organização das questões"}</strong>
+                        {" · "}{structure.processed} de {structure.total} análises
+                        {" · "}{structure.applied} ajustadas
+                      </p>
+                      {structuring && (
+                        <progress aria-label="Análises de organização concluídas" max={Math.max(1, structure.total)} value={structure.processed} />
+                      )}
+                      {structure.reason && <p>{structure.reason}</p>}
+                    </>
+                  )}
+                </div>
+              )}
+                <StructureOutcomes outcomes={outcomes} questions={result.questions} documentId={result.origin.id} onSelect={setSelectedQuestion} />
                 <p className="review-summary">
                   {result.questionCount === 0
                     ? "O texto foi extraído, mas não encontramos enunciados com segurança suficiente."
@@ -600,6 +761,7 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
                 {feedback.message}
               </div>
             )}
+            {result.questions.length > 0 && <ReviewChecklist questions={result.questions} drafts={questionDrafts} selected={selectedQuestion} onSelect={setSelectedQuestion} />}
             {result.questions.length > 0 ? (
               <div className="questions-list">
                 <nav className="question-navigation" aria-label="Navegar pelas questões">
@@ -644,6 +806,14 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
                   .filter(({ index }) => index === selectedQuestion)
                   .map(({ question, index }) => (
                     <article className="question-item" key={question.id}>
+                      {conflict?.id===question.id && <ReviewConflict key={conflict.revision} remote={conflict} local={questionDraft(question)} onResolve={draft=>{
+                        const remote=conflict;
+                        setResult(current=>current?{...current,questions:current.questions.map(item=>item.id===remote.id?remote:item)}:current);
+                        setQuestionDrafts(current=>{const remaining={...current};if(draft)remaining[remote.id]=draft;else delete remaining[remote.id];return remaining;});
+                        setConflict(null);setFeedback({kind:"warning",message:draft?"Conciliação preparada. Confira os campos e salve novamente.":"Versão salva carregada."});
+                      }}/>}
+                      {structuring && structure?.currentQuestionId === question.id && <span className="classification-state" role="status">Organizando esta questão…</span>}
+                      {questionOutcomes.get(question.id) && <p className="structure-question-outcome">{structureOutcomeLabels[questionOutcomes.get(question.id)!.status]}: {questionOutcomes.get(question.id)!.message}</p>}
                       <div className="question-meta">
                         <span className="question-label">Questão {question.number ?? index + 1}</span>
                         {questionDrafts[question.id] && (
@@ -826,6 +996,7 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
                               automaticamente.
                             </p>
                             <PedagogyFields
+                              bnccEditorRef={bnccEditor}
                               pedagogy={questionDraft(question).pedagogy}
                               onChange={(change) =>
                                 setQuestionDrafts((current) => {
@@ -925,6 +1096,12 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
               </p>
             )}
 
+            {result.origin.id && (
+              <details key={result.origin.id} className="source-preview" onToggle={(event) => setShowImages(event.currentTarget.open)}>
+                <summary>Imagens extraídas e páginas do documento</summary>
+                {showImages && <ExtractedImages documentId={result.origin.id} pages={result.pages} page={result.questions[selectedQuestion]?.pageStart ?? 1} questions={result.questions} />}
+              </details>
+            )}
             {result.text && (
               <details className="source-preview">
                 <summary>Consultar texto extraído do documento</summary>

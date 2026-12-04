@@ -11,6 +11,7 @@ export const navigation: Array<{ title: string; items: NavItem[] }> = [
     items: [
       { path: "/extrator", label: "Extrator de questões", icon: "upload" },
       { path: "/revisao", label: "Revisão de questões", icon: "review" },
+      { path: "/extracoes", label: "Extrações e lixeira", icon: "review" },
       { path: "/banco", label: "Banco de questões", icon: "bank" },
       { path: "/avaliacoes", label: "Avaliações", icon: "assessment" },
       { path: "/turmas", label: "Turmas e estudantes", icon: "classes" },

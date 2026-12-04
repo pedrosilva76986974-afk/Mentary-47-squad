@@ -1,8 +1,11 @@
+import { assessmentFromBank } from "../utils/assessment-from-bank.js";
+import { setAssessmentDraft } from "../utils/assessment-draft.js";
+import { subscribeToBankUpdates } from "../utils/bank-updates.js";
+import { Link, navigate } from "../lib/router.js";
 import { QuestionIllustrations } from "../components/QuestionIllustrations.js";
 import { questionIllustrations } from "../utils/question-illustrations.js";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { PageHeader } from "../components/ui.js";
-import { Link } from "../lib/router.js";
 import { readApiResponse } from "../utils/api-response.js";
 type BankQuestion = {
   id: string;
@@ -95,7 +98,11 @@ export function QuestionBank() {
     setPage(1);
     setQuery(new URLSearchParams(Object.entries(filters).filter(([, v]) => v.trim())).toString());
   }
-  async function loadSelection(download: boolean) {
+  useEffect(() => subscribeToBankUpdates(() => {
+    setSelection([]);
+    setAttempt((n) => n + 1);
+  }), []);
+  async function loadSelection(download: boolean, create = false) {
     if (selectionRequest.current || !selected.length) return;
     const controller = new AbortController();
     selectionRequest.current = controller;
@@ -111,6 +118,11 @@ export function QuestionBank() {
       const data = await readApiResponse<{ questions: BankQuestion[] }>(response);
       if (controller.signal.aborted) return;
       setSelection(data.questions);
+      if (create) {
+        setAssessmentDraft(assessmentFromBank(data.questions));
+        navigate("/avaliacoes");
+        return;
+      }
       if (download) {
         const url = URL.createObjectURL(
           new Blob([JSON.stringify(data, null, 2)], {
@@ -200,6 +212,9 @@ export function QuestionBank() {
           </button>
           <button type="button" disabled={!selected.length || selectionBusy} onClick={() => void loadSelection(true)}>
             Exportar seleção
+          </button>
+          <button type="button" disabled={!selected.length || selectionBusy} onClick={() => void loadSelection(false, true)}>
+            Criar avaliação
           </button>
           <button
             type="button"

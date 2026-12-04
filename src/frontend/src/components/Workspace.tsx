@@ -2,6 +2,7 @@ import { useEffect, type ReactNode } from "react";
 import { App } from "../pages/App.js";
 import { Assessments } from "../pages/Assessments.js";
 import { Classes } from "../pages/Classes.js";
+import { Extractions } from "../pages/Extractions.js";
 import { Dashboard } from "../pages/Dashboard.js";
 import { LearningGaps, Performance } from "../pages/Performance.js";
 import { QuestionBank } from "../pages/QuestionBank.js";
@@ -17,6 +18,7 @@ const titles: Record<string, string> = {
   "/extrator": "Extrator de questões",
   "/revisao": "Revisão de questões",
   "/banco": "Banco de questões",
+  "/extracoes": "Extrações e lixeira",
   "/avaliacoes": "Avaliações",
   "/turmas": "Turmas e estudantes",
   "/desempenho": "Desempenho",
@@ -29,6 +31,7 @@ const pages: Record<string, () => ReactNode> = {
   "/": () => <Dashboard />,
   "/banco": () => <QuestionBank />,
   "/avaliacoes": () => <Assessments />,
+  "/extracoes": () => <Extractions />,
   "/turmas": () => <Classes />,
   "/desempenho": () => <Performance />,
   "/lacunas": () => <LearningGaps />,
