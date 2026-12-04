@@ -434,6 +434,20 @@ details > summary { cursor: pointer; }
 .classification-state::before { content: "✦"; }
 .classification-timing { color: var(--text-3); font-size: 12px; }
 .pedagogy-fields { display: grid; grid-template-columns: 1fr; gap: 10px; }
+.bncc-field { display: grid; gap: 8px; min-width: 0; padding: 12px; margin: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.bncc-field legend { padding: 0 5px; color: var(--text-2); font-size: 13px; font-weight: 600; }
+.bncc-field__list { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.bncc-field__item { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 3px 4px 3px 9px; border: 1px solid var(--brand-100); border-radius: 999px; background: var(--brand-50); color: var(--brand-800); font-size: 12.5px; font-weight: 600; overflow-wrap: anywhere; }
+.bncc-field__item button { display: inline-grid; place-items: center; flex: 0 0 28px; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--brand-700); cursor: pointer; }
+.bncc-field__item button:hover { background: var(--brand-100); }
+.bncc-field__item button:focus-visible { outline: 2px solid var(--brand-600); outline-offset: 1px; }
+.bncc-field__help, .bncc-field__status { margin: 0; color: var(--text-3); font-size: 12px; line-height: 1.45; }
+.bncc-bank-field { display: grid; gap: 7px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text-2); }
+.bncc-bank-field > strong { font-size: 12px; font-weight: 600; color: var(--text-3); }
+.bncc-bank-field > p { margin: 0; }
+.bank-filter-search-field { position: relative; }
+.bank-filter-search { padding-right: 36px; }
+.bank-filter-search__icon { position: absolute; right: 12px; bottom: 10px; width: 17px; height: 17px; color: var(--text-3); pointer-events: none; }
 .question-source { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); font-size: 13px; }
 .question-source summary { font-weight: 600; color: var(--brand-700); }
 .question-source img, .question-source iframe { display: block; width: 100%; max-height: 560px; margin-top: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: #fff; object-fit: contain; }

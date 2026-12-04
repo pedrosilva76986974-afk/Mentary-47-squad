@@ -140,15 +140,23 @@ export function QuestionBank() {
       <div className="bank-panel">
         <form className="bank-filters" onSubmit={search}>
           {fields.map((field) => (
-            <label className="question-edit-field" key={field.key}>
+            <label className={`question-edit-field${field.key === "bncc" ? " bank-filter-search-field" : ""}`} key={field.key}>
               <span>{field.label}</span>
               <input
                 value={filters[field.key] ?? ""}
+                className={field.key === "bncc" ? "bank-filter-search" : undefined}
+                aria-label={field.key === "bncc" ? "Pesquisar habilidade BNCC" : undefined}
                 onChange={(e) => {
                   const value = e.currentTarget.value;
                   setFilters((current) => ({ ...current, [field.key]: value }));
                 }}
               />
+              {field.key === "bncc" && (
+                <svg className="bank-filter-search__icon" aria-hidden="true" viewBox="0 0 24 24" fill="none">
+                  <circle cx="10.8" cy="10.8" r="6.8" stroke="currentColor" strokeWidth="1.8" />
+                  <path d="m16 16 4.2 4.2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                </svg>
+              )}
             </label>
           ))}
           <label className="question-edit-field">
@@ -245,7 +253,14 @@ export function QuestionBank() {
                 <summary>Gabarito e informações pedagógicas</summary>
                 <p>Gabarito: {question.answerKey}</p>
                 <p>Descritor: {question.pedagogy.descriptor || "Não informado"}</p>
-                <p>BNCC: {question.pedagogy.bnccSkills?.join(", ") || "Não informada"}</p>
+                <div className="bncc-bank-field">
+                  <strong>Habilidades BNCC</strong>
+                  {question.pedagogy.bnccSkills?.length ? (
+                    <ul className="bncc-field__list">
+                      {question.pedagogy.bnccSkills.map(code => <li className="bncc-field__item" key={code}><span>{code}</span></li>)}
+                    </ul>
+                  ) : <p>Não informadas</p>}
+                </div>
                 <p>
                   Dificuldade:{" "}
                   {(
