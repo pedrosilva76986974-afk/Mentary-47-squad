@@ -2,8 +2,12 @@ import { classificationProgress } from "../utils/classification-progress.js";
 import type { Question, ReviewUpdate, UploadResult, Feedback, PedagogicalJob } from "../types/review.js";
 import { clearSavedDraft, createQuestionDraft, draftStorageKey, serializeReviewDraft, parseReviewDraft, recoverableDrafts, type SavedReviewDraft } from "../utils/review-draft.js";
 import { PedagogyFields } from "../components/PedagogyFields.js";
-import { SiteHeader } from "../components/SiteHeader.js";
+import { PageHeader } from "../components/ui.js";
+import { Icon } from "../components/Icon.js";
+import { Link } from "../lib/router.js";
+import { methodLabel, recordDocument, useDocumentHistory } from "../lib/document-history.js";
 import { VisualSourceEditor } from "../components/VisualSourceEditor.js";
+import { SourceViewer } from "../components/SourceViewer.js";
 import { fillEmptyPedagogy } from "../utils/pedagogy-filling.js";
 import { QuestionContentEditor } from "../components/QuestionContentEditor.js";
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from "react";
@@ -68,7 +72,16 @@ function identifierLabel(method: NonNullable<UploadResult["identification"]>["me
   return "Identificador local por regras (Ollama não foi usado)";
 }
 
-function App({ active = true, onReviewChange }: { active?: boolean; onReviewChange?: (id: string | undefined) => void }) {
+type AppProps = {
+  active?: boolean;
+  /** "upload" shows the extractor; "review" shows the review of `reviewId`. */
+  mode?: "upload" | "review";
+  reviewId?: string;
+  onExtracted?: (documentId: string | undefined) => void;
+};
+
+function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps) {
+  const history = useDocumentHistory();
   const fileInput = useRef<HTMLInputElement>(null);
   const uploadCancellation = useRef<AbortController | null>(null);
   useEffect(() => () => uploadCancellation.current?.abort(), []);
@@ -76,15 +89,14 @@ function App({ active = true, onReviewChange }: { active?: boolean; onReviewChan
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [result, setResult] = useState<UploadResult | null>(null);
   useEffect(() => {
-    if (result?.origin.id) onReviewChange?.(result.origin.id);
-  }, [result?.origin.id, onReviewChange]);
+    if (result?.origin.id) recordDocument(result);
+  }, [result]);
   useEffect(() => {
-    if (active) document.title = result ? "Revisar questões | Mentary" : "Envio de documento | Mentary";
-  }, [active, result?.origin.id]);
+    if (active) document.title = mode === "review" ? "Revisão de questões | Mentary" : "Extrator de questões | Mentary";
+  }, [active, mode]);
   const [selectedQuestion, setSelectedQuestion] = useState(0);
   useEffect(() => setFeedback(null), [selectedQuestion]);
   useEffect(() => setSelectedQuestion(0), [result?.origin.id]);
-  const [showUpload, setShowUpload] = useState(false);
   const [busy, setBusy] = useState(false);
   const [showProcessingHint, setShowProcessingHint] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -194,10 +206,12 @@ function App({ active = true, onReviewChange }: { active?: boolean; onReviewChan
     };
   }, [result?.origin.id, analysisAttempt]);
 
+  const [loadingReview, setLoadingReview] = useState(false);
   useEffect(() => {
-    const reviewId = new URLSearchParams(window.location.search).get("review");
-    if (!reviewId) return;
+    if (!reviewId || reviewId === result?.origin.id) return;
     let cancelled = false;
+    setLoadingReview(true);
+    setResult(null);
     void fetch(`/documents/${encodeURIComponent(reviewId)}/review`)
       .then(async (response) => {
         const payload = await readApiResponse<UploadResult & { sourceText?: string }>(response);
@@ -215,16 +229,18 @@ function App({ active = true, onReviewChange }: { active?: boolean; onReviewChan
       })
       .catch((error: unknown) => {
         if (!cancelled) setFeedback({ message: errorMessage(error), kind: "error" });
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingReview(false);
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+    // result is intentionally omitted: only a new reviewId triggers a reload.
+  }, [reviewId]);
 
   async function chooseFile(file: File | undefined): Promise<void> {
-    onReviewChange?.(undefined);
     setFeedback(null);
-    setResult(null);
     if (!file) {
       setSelectedFile(null);
       return;
@@ -257,7 +273,6 @@ function App({ active = true, onReviewChange }: { active?: boolean; onReviewChan
     setBusy(true);
     setShowProcessingHint(false);
     setFeedback(null);
-    setResult(null);
     const processingHintTimer = window.setTimeout(() => setShowProcessingHint(true), 5000);
     const cancellation = new AbortController();
     uploadCancellation.current = cancellation;
@@ -279,6 +294,7 @@ function App({ active = true, onReviewChange }: { active?: boolean; onReviewChan
       });
       setSelectedFile(null);
       if (fileInput.current) fileInput.current.value = "";
+      if (payload.questions.length > 0) onExtracted?.(payload.origin.id);
     } catch (error) {
       setFeedback({
         message: cancellation.signal.aborted ? "Envio e processamento cancelados." : errorMessage(error),
@@ -362,9 +378,24 @@ function App({ active = true, onReviewChange }: { active?: boolean; onReviewChan
   const progress = classificationProgress(classification, result?.questions.length ?? 0);
 
   return (
-    <div className="page-shell">
-      <SiteHeader />
-      {result && <section className="draft-recovery" aria-label="Rascunhos da revisão">
+    <div className={`extractor extractor--${mode}`}>
+      {mode === "upload" && (
+        <PageHeader
+          eyebrow="Gestão pedagógica"
+          title="Extrator de questões"
+          description="Importe provas, listas e atividades. O texto é extraído do PDF ou por OCR em português, as questões são separadas e seguem para revisão humana antes de entrar no banco."
+        />
+      )}
+      {mode === "review" && !result && (
+        <div className="review-empty">
+          {loadingReview ? (
+            <p className="muted" role="status">Carregando revisão do documento…</p>
+          ) : feedback ? (
+            <div className={`feedback ${feedback.kind}`} role="alert">{feedback.message}</div>
+          ) : null}
+        </div>
+      )}
+      {mode === "review" && result && <section className="draft-recovery" aria-label="Rascunhos da revisão">
         <label><input type="checkbox" checked={keepDrafts} onChange={event => {
           setKeepDrafts(event.currentTarget.checked);
           if (!event.currentTarget.checked && result.origin.id) {
@@ -390,37 +421,11 @@ function App({ active = true, onReviewChange }: { active?: boolean; onReviewChan
         {draftWarning && <p role="alert">{draftWarning}</p>}
       </section>}
 
-      <main className={`hero-layout${result ? " has-review" : ""}`}>
-        <section className="hero-copy" aria-labelledby="page-title">
-          <div className="eyebrow">
-            <span aria-hidden="true" /> INOVAÇÃO EDUCACIONAL
-          </div>
-          <h1 id="page-title">
-            Seus materiais,
-            <br />
-            prontos para <span>inovar.</span>
-          </h1>
-          <p className="intro">
-            Envie provas e atividades para transformar conteúdo educacional em novas possibilidades de
-            aprendizagem.
-          </p>
-          <div className="capabilities" aria-label="Recursos de extração">
-            <span>
-              <b aria-hidden="true">✓</b> Extração de texto
-            </span>
-            <span>
-              <b aria-hidden="true">✓</b> OCR em português
-            </span>
-          </div>
-          <div className="formats-note">
-            PDF · PNG · JPG <i aria-hidden="true" /> Arquivos de até 20 MB
-          </div>
-        </section>
-
+      <div className={`extractor-layout extractor-layout--${mode}`}>
         <section
           className="upload-card"
           aria-labelledby="upload-title"
-          hidden={Boolean(result) && !showUpload}
+          hidden={mode !== "upload"}
         >
           <div className="card-heading">
             <div className="card-icon" aria-hidden="true">
@@ -487,23 +492,69 @@ function App({ active = true, onReviewChange }: { active?: boolean; onReviewChan
             )}
           </form>
 
-          {!result && feedback && (
+          {mode === "upload" && feedback && (
             <div className={`feedback ${feedback.kind}`} role="status" aria-live="polite">
               {feedback.message}
+              {result && result.questions.length > 0 && result.origin.id && (
+                <>
+                  {" "}
+                  <Link to={`/revisao?review=${encodeURIComponent(result.origin.id)}`}>Abrir revisão</Link>
+                </>
+              )}
             </div>
           )}
+          {mode === "upload" && result && result.questions.length === 0 && result.text && (
+            <details className="source-preview">
+              <summary>Consultar texto extraído do documento</summary>
+              <pre>{result.text}</pre>
+            </details>
+          )}
           <p className="privacy-note">
-            <span aria-hidden="true">◆</span> O documento é validado antes de ser processado.
+            <Icon name="check" size={14} /> O arquivo é validado (extensão, tipo e assinatura) antes do envio. Nenhuma questão é aprovada automaticamente.
           </p>
         </section>
 
-        {result && (
+        {mode === "upload" && (
+          <aside className="history-card" aria-labelledby="history-title">
+            <div className="history-card__header">
+              <h2 id="history-title">Documentos importados</h2>
+              <span className="muted">Neste navegador</span>
+            </div>
+            {history.length === 0 ? (
+              <p className="muted">Nenhum documento importado ainda. Os envios feitos aqui aparecerão nesta lista.</p>
+            ) : (
+              <ul className="history-list">
+                {history.slice(0, 8).map((entry) => (
+                  <li key={entry.id}>
+                    <Link to={`/revisao?review=${encodeURIComponent(entry.id)}`} className="history-item">
+                      <span className="history-item__icon"><Icon name="file" size={16} /></span>
+                      <span className="history-item__body">
+                        <strong title={entry.fileName}>{entry.fileName}</strong>
+                        <span>
+                          {entry.questionCount} questão(ões) · {entry.pages} pág. · {methodLabel(entry.method)}
+                        </span>
+                      </span>
+                      {entry.pending > 0 ? (
+                        <span className="badge badge--warning">{entry.pending} pendente(s)</span>
+                      ) : entry.questionCount > 0 ? (
+                        <span className="badge badge--success">Revisado</span>
+                      ) : (
+                        <span className="badge badge--neutral">Sem questões</span>
+                      )}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </aside>
+        )}
+
+        {mode === "review" && result && (
           <section className="review-panel" aria-labelledby="review-title">
             <div className="review-heading">
               <div>
-                <p className="card-kicker">ETAPA DE REVISÃO</p>
-                <h1 id="review-title">Revisar questões</h1>
-                <p className="document-name">{result.origin.fileName}</p>
+                <p className="card-kicker">Revisão de questões</p>
+                <h1 id="review-title">{result.origin.fileName}</h1>
                 <div className="review-progress">
                   <span>{result.questions.filter((q) => q.status === "approved").length} aprovadas</span>
                   <span>
@@ -511,13 +562,9 @@ function App({ active = true, onReviewChange }: { active?: boolean; onReviewChan
                   </span>
                   <span>{result.questions.filter((q) => q.status === "rejected").length} rejeitadas</span>
                 </div>
-                <button
-                  className="new-document-button"
-                  type="button"
-                  onClick={() => setShowUpload((v) => !v)}
-                >
-                  {showUpload ? "Fechar envio" : "Enviar outro documento"}
-                </button>
+                <Link to="/extrator" className="new-document-button">
+                  Importar outro documento
+                </Link>
                 <p className="review-summary">
                   {result.questionCount === 0
                     ? "O texto foi extraído, mas não encontramos enunciados com segurança suficiente."
@@ -610,6 +657,17 @@ function App({ active = true, onReviewChange }: { active?: boolean; onReviewChan
                               : `Páginas ${question.pageStart}–${question.pageEnd}`}
                         </span>
                       </div>
+                      <div className="review-split">
+                      {result.origin.id && (
+                        <SourceViewer
+                          documentId={result.origin.id}
+                          pages={result.pages}
+                          pageStart={questionDraft(question).pageStart}
+                          pageEnd={questionDraft(question).pageEnd}
+                          visualReferences={questionDraft(question).visualReferences}
+                          questionLabel={`Questão ${question.number ?? index + 1}`}
+                        />
+                      )}
                       <div className="question-columns">
                         <div className="question-content">
                           {result.origin.id && (
@@ -817,6 +875,11 @@ function App({ active = true, onReviewChange }: { active?: boolean; onReviewChan
                                 ? "Rejeitada"
                                 : "Aguardando revisão"}
                           </span>
+                          {question.responseType === "multiple_choice" && !questionDraft(question).answerKey && (
+                            <p className="question-answer-empty" role="note">
+                              Gabarito não informado. A questão só pode ser aprovada depois que o gabarito for selecionado.
+                            </p>
+                          )}
                           <div className="question-actions">
                             <button
                               type="button"
@@ -834,8 +897,10 @@ function App({ active = true, onReviewChange }: { active?: boolean; onReviewChan
                             </button>
                             <button
                               type="button"
+                              className="is-approve"
                               onClick={() => void saveQuestion(question, "approved")}
-                              disabled={savingQuestion !== null}
+                              disabled={savingQuestion !== null || (question.responseType === "multiple_choice" && !questionDraft(question).answerKey)}
+                              title={question.responseType === "multiple_choice" && !questionDraft(question).answerKey ? "Selecione o gabarito antes de aprovar" : undefined}
                             >
                               Aprovar
                             </button>
@@ -848,6 +913,7 @@ function App({ active = true, onReviewChange }: { active?: boolean; onReviewChan
                             </button>
                           </div>
                         </aside>
+                      </div>
                       </div>
                     </article>
                   ))}
@@ -867,12 +933,7 @@ function App({ active = true, onReviewChange }: { active?: boolean; onReviewChan
             )}
           </section>
         )}
-      </main>
-
-      <footer>
-        <span>MENTARY</span>
-        <i aria-hidden="true" /> TECNOLOGIA QUE MOVE A EDUCAÇÃO
-      </footer>
+      </div>
     </div>
   );
 }

@@ -35,7 +35,7 @@ export function VisualSourceEditor({
   }
   return (
     <details className="question-source">
-      <summary>Documento original e vínculo visual</summary>
+      <summary>Ajustar página e recorte de origem</summary>
       {first?.association === "automatic" && (
         <p className="visual-review-note">
           Recorte estimado pelos limites da questão. Confira e ajuste quando necessário.

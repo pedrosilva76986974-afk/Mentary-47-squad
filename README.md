@@ -166,6 +166,29 @@ Os testes do backend incluem respostas simuladas da API do Ollama para verificar
 
 O build do frontend verifica os tipos TypeScript e gera os arquivos estáticos em `src/backend/public`. O build do backend compila o servidor para `src/backend/dist`. Depois de compilar os dois, a versão de produção pode ser iniciada com `npm start` dentro de `src/backend` e ficará disponível em `http://localhost:3000`.
 
+## Interface (frontend)
+
+A interface é uma aplicação React + TypeScript (Vite) com layout de SaaS: menu lateral, cabeçalho e área de conteúdo. Não há dependências novas além das já existentes; roteamento, ícones e gráficos são implementados no próprio projeto.
+
+| Rota | Tela | Fonte dos dados |
+| --- | --- | --- |
+| `/` | Dashboard | `/questions`, `/assessments`, histórico local de documentos |
+| `/extrator` | Extrator de questões (upload com arrastar e soltar) | `POST /documents` |
+| `/revisao` | Fila de revisão e revisão por documento (`?review=<id>`) | `/documents/:id/review`, `/documents/:id/classification` |
+| `/banco` | Banco de questões aprovadas, filtros e seleção | `/questions`, `/questions/selection` |
+| `/avaliacoes` | Importação de aplicações e resultados (`?id=<id>`) | `/assessments` |
+| `/turmas` | Turmas e estudantes derivados das aplicações | `/assessments` |
+| `/desempenho` | Indicadores por turma, habilidade, descritor e mapa de calor | `/assessments/:id` |
+| `/lacunas` | Habilidades, descritores e questões abaixo de 60% de acertos | `/assessments/:id` |
+| `/planos` | Planos de recomposição (estado de indisponibilidade) | — ainda não existe na API |
+| `/configuracoes` | Conexão com a API e recursos disponíveis | `/health` |
+
+Os endereços antigos (`/?bank=1`, `/?assessments=1`, `/?review=<id>`) são redirecionados automaticamente. Após compilar, o backend serve qualquer rota da interface pelo `index.html`.
+
+Para apontar a interface para outra API, copie `src/frontend/.env.example` para `src/frontend/.env` e defina `VITE_API_URL` (por exemplo, `VITE_API_URL=http://localhost:3000`). Vazio, a interface usa a mesma origem.
+
+Como a API não lista documentos enviados, o histórico exibido no Extrator, na Revisão e no Dashboard é mantido no navegador que fez o envio. O conteúdo e o status de cada questão são sempre consultados no servidor.
+
 ## Estrutura
 
 - `src/backend` — API, extração de documentos, identificação de questões e resultados de revisão
