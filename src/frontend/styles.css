@@ -558,3 +558,20 @@ details > summary { cursor: pointer; }
   .source-viewer { position: static; max-height: none; }
   .source-viewer__canvas { max-height: 70vh; }
 }
+
+/* BNCC e ilustrações trazidos de pedro-backend */
+.question-illustrations { display:grid; gap:12px; margin:12px 0; }
+.bncc-code-list { display:flex; flex-wrap:wrap; gap:4px 6px; min-width:0; }
+.bncc-code-list li { padding:3px 8px; border:1px solid; border-radius:7px; font-size:.75rem; font-weight:700; overflow-wrap:anywhere; }
+.bncc-skill { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:start; padding:10px; border:1px solid; border-radius:10px; }
+.bncc-skill-badge { justify-self:start; min-width:0; max-width:100%; padding:5px 8px; border-radius:6px; line-height:1.4; overflow-wrap:anywhere; }
+.bncc-skill-meta > span::before { content:"·"; margin-inline:.35em; }
+.bncc-skill p { grid-column:1 / -1; margin:0; font-size:.8125rem; line-height:1.6; overflow-wrap:anywhere; }
+.bncc-skill-description { grid-column:1 / -1; min-width:0; }
+.bncc-skill .bncc-description-toggle { min-height:44px; max-width:100%; padding:4px 0; border:0; border-radius:6px; font:inherit; font-weight:700; text-align:start; text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
+.bncc-code-entry { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+.bncc-code-entry input { flex:1 1 170px; padding-inline:10px; }
+.question-illustrations img { display:block; max-width:100%; max-height:420px; width:auto; height:auto; object-fit:contain; border:1px solid #eee8f5; border-radius:8px; }
+.bncc-skill { border-color:#ded5ed; background:#fff; color:var(--ink); }
+.bncc-code-list li, .bncc-skill-badge { border-color:#d7c7ed; background:#eee6fa; color:#49318a; }
+.bncc-skill .bncc-description-toggle { background:transparent; color:#503894; }

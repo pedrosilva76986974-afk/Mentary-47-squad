@@ -9,6 +9,7 @@ export default defineConfig({
     port: 5173,
     proxy: {
       "/health": { target: "http://localhost:3000", changeOrigin: true },
+      "/bncc": { target: "http://localhost:3000", changeOrigin: true },
       "/assessments": { target: "http://localhost:3000", changeOrigin: true },
       "/questions": { target: "http://localhost:3000", changeOrigin: true },
       "/documents": {

@@ -9,6 +9,11 @@ import {
 import { validateDocument } from "../services/document-validation.service.js";
 import { identifyQuestionsDetailed } from "../services/question-identification.service.js";
 import {
+  cancelQuestionStructure,
+  getQuestionStructure,
+  startQuestionStructure,
+} from "../services/question-structure-progress.service.js";
+import {
   getReviewResult,
   saveReviewResult,
   removeReviewResult,
@@ -42,7 +47,9 @@ async function uploadAndExtract(req: Request, res: Response, next: NextFunction)
     const extractionStartedAt = Date.now();
     const result = await extractDocument(file.buffer, file.mimetype, undefined, cancellation.signal);
     const extractionDurationMs = Date.now() - extractionStartedAt;
-    const identification = await identifyQuestionsDetailed(result.pageTexts);
+    const identification = await identifyQuestionsDetailed(result.pageTexts, {
+      signal: cancellation.signal,
+    });
     cancellation.signal.throwIfAborted();
     const origin = await recordDocumentOrigin(file);
     createdId = origin.id;
@@ -61,6 +68,7 @@ async function uploadAndExtract(req: Request, res: Response, next: NextFunction)
       throw error;
     }
     cancellation.signal.throwIfAborted();
+    const structureProgress = startQuestionStructure(origin.id, review.questions, result.pageTexts, result.visualPages);
     res.status(200).json({
       status: review.status,
       message: review.message,
@@ -69,6 +77,7 @@ async function uploadAndExtract(req: Request, res: Response, next: NextFunction)
       pages: result.pages,
       method: result.method,
       identification: review.identification,
+      structureProgress,
       text: result.text,
       questionCount: review.questions.length,
       questions: review.questions,
@@ -77,6 +86,7 @@ async function uploadAndExtract(req: Request, res: Response, next: NextFunction)
   } catch (error) {
     if (cancellation.signal.aborted) {
       if (createdId) {
+        cancelQuestionStructure(createdId);
         await removeReviewResult(createdId).catch((e) =>
           console.error("Falha ao desfazer revisão cancelada.", e),
         );
@@ -112,7 +122,10 @@ async function getDocumentReview(req: Request, res: Response, next: NextFunction
       res.status(404).json({ error: "Resultado de revisão não encontrado." });
       return;
     }
-    res.json(await withPublication(review));
+    res.json({
+      ...await withPublication(review),
+      structureProgress: getQuestionStructure(documentId),
+    });
   } catch (error) {
     next(error);
   }

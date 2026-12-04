@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PedagogicalJob } from "../../frontend/src/types/review.js";
-import { classificationProgress } from "../../frontend/src/utils/classification-progress.js";
+import { CLASSIFICATION_VERSION, classificationProgress, shouldRestartClassification } from "../../frontend/src/utils/classification-progress.js";
 
 test("previously stored fetch failures display recovery instructions", () => {
   const progress = classificationProgress({ status: "failed", error: "fetch failed", suggestions: [] }, 1);
@@ -23,4 +23,13 @@ test("cancelled and failed classifications explicitly distinguish partial result
   assert.equal(completed.label, "Concluída");
   assert.doesNotMatch(completed.message, /parciais/);
   assert.equal(classificationProgress({ status: "queued", suggestions: [] }, 3).label, "Na fila");
+});
+
+test("opening a review requests fresh classifications when a completed result is stale", () => {
+  const completed: PedagogicalJob = { version: CLASSIFICATION_VERSION, status: "completed", suggestions: [] };
+  assert.equal(shouldRestartClassification({ ...completed, stale: true }), true);
+  assert.equal(shouldRestartClassification(completed), false);
+  assert.equal(shouldRestartClassification({ ...completed, version: CLASSIFICATION_VERSION - 1 }), true);
+  assert.equal(shouldRestartClassification({ ...completed, status: "running", stale: true }), false);
+  assert.equal(shouldRestartClassification({ ...completed, status: "failed" }), false);
 });

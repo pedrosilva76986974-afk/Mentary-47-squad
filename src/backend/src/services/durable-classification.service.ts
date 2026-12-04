@@ -5,8 +5,9 @@ import { getReviewResult } from "./review-results.service.js";
 import { classifyPedagogy, classificationTargetMs } from "./ollama.service.js";
 import { DocumentValidationError } from "./document-validation.service.js";
 import type { ClassificationJob } from "./pedagogical-classification.service.js";
-import { classificationIsStale, hashSnapshot } from "./pedagogical-classification.service.js";
+import { classificationIsStale } from "./pedagogical-classification.service.js";
 import type { ParsedQuestion } from "./question-parser.service.js";
+import { CLASSIFICATION_VERSION, classificationSnapshotHash } from "./pedagogical-fields.service.js";
 
 const workerOwner = randomUUID();
 let working = false;
@@ -25,16 +26,16 @@ export async function startDurableClassification(id: string): Promise<Classifica
   const existing = await getDurableClassification(id);
   if (existing && ["queued", "running"].includes(existing.status)) return existing;
   const unchanged = existing && !(await classificationIsStale(id, existing));
-  if (unchanged && existing.version === 6 && existing.status === "completed" && existing.model === process.env.OLLAMA_MODEL) return existing;
+  if (unchanged && existing.version === CLASSIFICATION_VERSION && existing.status === "completed" && existing.model === process.env.OLLAMA_MODEL) return existing;
   if (!process.env.OLLAMA_MODEL) throw new DocumentValidationError("Configure OLLAMA_MODEL para analisar as questões.");
   await database().query("SELECT pg_advisory_xact_lock(471704)");
   const count = await database().query("SELECT count(*)::int AS total FROM extrator.classification_jobs WHERE state IN ('queued','running')");
   if (count.rows[0].total >= 20) throw new DocumentValidationError("Fila de análise cheia. Tente novamente mais tarde.");
   const source = unchanged && existing.source ? existing.source : review.questions.map(q => ({ id: q.id, prompt: q.prompt ?? q.text, alternatives: q.alternatives, grade: q.pedagogy?.grade, discipline: q.pedagogy?.discipline }));
-  const sourceHash = hashSnapshot(source);
-  const job: ClassificationJob = { version: 6, documentId: id, source, sourceHash, model: process.env.OLLAMA_MODEL, status: "queued", updatedAt: new Date().toISOString(), owner: workerOwner,
-    suggestions: unchanged && existing.version === 6 && existing.model === process.env.OLLAMA_MODEL ? existing.suggestions : [],
-    nextIndex: unchanged && existing.version === 6 && existing.model === process.env.OLLAMA_MODEL ? existing.nextIndex ?? existing.suggestions.length : 0 };
+  const sourceHash = classificationSnapshotHash(source);
+  const job: ClassificationJob = { version: CLASSIFICATION_VERSION, documentId: id, source, sourceHash, model: process.env.OLLAMA_MODEL, status: "queued", updatedAt: new Date().toISOString(), owner: workerOwner,
+    suggestions: unchanged && existing.version === CLASSIFICATION_VERSION && existing.model === process.env.OLLAMA_MODEL ? existing.suggestions : [],
+    nextIndex: unchanged && existing.version === CLASSIFICATION_VERSION && existing.model === process.env.OLLAMA_MODEL ? existing.nextIndex ?? existing.suggestions.length : 0 };
   await database().query(`INSERT INTO extrator.classification_jobs(document_id,job,state) VALUES($1,$2,'queued')
     ON CONFLICT(document_id) DO UPDATE SET job=EXCLUDED.job,state='queued',cancel_requested=false,owner=NULL,lease_until=NULL,updated_at=now()`, [id, JSON.stringify(job)]);
   return job;

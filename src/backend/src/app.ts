@@ -7,6 +7,7 @@ import multer from "multer";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { documentsRouter } from "./routes/documents.routes.js";
+import { bnccRouter } from "./routes/bncc.routes.js";
 import { DocumentValidationError } from "./services/document-validation.service.js";
 import { DocumentProcessingError } from "./services/document-processing-error.js";
 
@@ -18,6 +19,7 @@ app.use(express.json({ limit: "100kb" }));
 app.get("/health", (_req, res) => res.json({ status: "ok" }));
 app.use("/documents", documentsRouter);
 app.use("/questions", questionBankRouter);
+app.use("/bncc", bnccRouter);
 app.use(express.static(frontendPath));
 // SPA fallback: client-side routes (/banco, /revisao, ...) serve the frontend entry point.
 app.get(/^\/(?!documents|questions|assessments|health)[^.]*$/, (req, res, next) => {

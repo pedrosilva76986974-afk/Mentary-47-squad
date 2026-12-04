@@ -1,4 +1,4 @@
-import { classificationProgress } from "../utils/classification-progress.js";
+import { classificationProgress, CLASSIFICATION_VERSION, shouldRestartClassification } from "../utils/classification-progress.js";
 import type { Question, ReviewUpdate, UploadResult, Feedback, PedagogicalJob } from "../types/review.js";
 import { clearSavedDraft, createQuestionDraft, draftStorageKey, serializeReviewDraft, parseReviewDraft, recoverableDrafts, type SavedReviewDraft } from "../utils/review-draft.js";
 import { PedagogyFields } from "../components/PedagogyFields.js";
@@ -132,7 +132,7 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
   const [analysisAttempt, setAnalysisAttempt] = useState(0);
   const appliedClassifications = useRef(new Set<string>());
   useEffect(() => {
-    if (!result || !classification || classification.stale || classification.version !== 6) return;
+    if (!result || !classification || classification.stale || classification.version !== CLASSIFICATION_VERSION) return;
     const pending = classification.suggestions.filter(
       (s) =>
         !appliedClassifications.current.has(
@@ -183,7 +183,7 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
           return;
         }
         const payload = await readApiResponse<PedagogicalJob>(response);
-        if (!start && ["completed", "failed"].includes(payload.status) && payload.version !== 6) {
+        if (!start && shouldRestartClassification(payload)) {
           await poll(true);
           return;
         }

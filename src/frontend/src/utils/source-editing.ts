@@ -23,7 +23,10 @@ export function applySourceCrop(
     pageEnd: page,
     visualReferences: [
       { page, kind: primary?.kind ?? "graphic", region: { ...region }, association: "manual" },
-      ...remaining.filter(reference => reference.page !== page),
+      ...remaining.filter(reference => reference.page !== page || (
+        primary?.page === page && reference.region && reference.association !== "unconfirmed"
+        && !reference.extractionWarning
+      )),
     ],
   };
 }

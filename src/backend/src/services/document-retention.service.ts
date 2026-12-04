@@ -53,8 +53,11 @@ async function cleanupExpiredDocuments(now = Date.now()): Promise<number> {
       if (await classificationIsActiveAcrossServers(id)) return 0;
       if (isDatabaseConfigured()) {
         const protectedRows = await getDatabasePool().query(
-          "SELECT 1 FROM banco.question_sources WHERE active AND document_id=$1 LIMIT 1",
-          [id],
+          `SELECT 1
+           WHERE EXISTS (SELECT 1 FROM banco.question_sources WHERE active AND document_id=$1)
+              OR EXISTS (SELECT 1 FROM avaliacoes.aplicacoes WHERE payload @> $2::jsonb)
+              OR EXISTS (SELECT 1 FROM avaliacoes.revisoes WHERE payload @> $2::jsonb)`,
+          [id, JSON.stringify({ questions: [{ illustrations: [{ documentId: id }] }] })],
         );
         if (protectedRows.rowCount) return 0;
       }

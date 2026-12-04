@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PDFDocument, StandardFonts } from "pdf-lib";
+import { clip, endPath, PDFDocument, popGraphicsState, pushGraphicsState, rectangle, StandardFonts } from "pdf-lib";
 import request from "supertest";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { app } from "../src/app.js";
@@ -12,6 +12,7 @@ import { extractDocument } from "../src/services/document-extraction.service.js"
 import { prepareImageForOcr } from "../src/services/ocr.service.js";
 import { validateDocument } from "../src/services/document-validation.service.js";
 import { parseQuestions } from "../src/services/question-parser.service.js";
+import { identifyQuestionsDetailed } from "../src/services/question-identification.service.js";
 import { getReviewResult, saveReviewResult } from "../src/services/review-results.service.js";
 
 const testDirectory = await mkdtemp(join(tmpdir(), "mentary-upload-tests-"));
@@ -92,6 +93,67 @@ test("POST /documents extracts text from a digital PDF", async () => {
   assert.equal(reviewResponse.body.questions.length, 2);
   assert.match(reviewResponse.body.sourceText, /Questão 1/);
   assert.deepEqual(reviewResponse.body.identification, response.body.identification);
+});
+
+test("upload links each embedded illustration to its question across two columns", async () => {
+  const pdf = await PDFDocument.create();
+  const page = pdf.addPage([600, 500]);
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  const canvas = createCanvas(80, 60);
+  const context = canvas.getContext("2d");
+  context.fillStyle = "green";
+  context.fillRect(0, 0, 80, 60);
+  const image = await pdf.embedPng(canvas.toBuffer("image/png"));
+  for (const [index, x] of [36, 282].entries()) {
+    page.drawText(`Questão ${index + 1}: Qual valor?`, { x, y: 450, size: 10, font });
+    page.drawImage(image, { x: x + 16, y: 315, width: 130, height: 95 });
+    page.drawText("A) 10\nB) 20\nC) 30", { x, y: 290, size: 11, lineHeight: 20, font });
+  }
+  const response = await request(app).post("/documents")
+    .attach("document", Buffer.from(await pdf.save()), { filename: "duas-colunas.pdf", contentType: "application/pdf" });
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  assert.deepEqual(response.body.questions.map((question: { number: number }) => question.number), [1, 2]);
+
+  for (const [index, x] of [52, 298].entries()) {
+    const references = response.body.questions[index].visualReferences;
+    assert.equal(references?.length, 1, JSON.stringify(references));
+    assert.equal(references[0].association, "automatic");
+    const region = references[0].region;
+    assert.ok(Math.abs(region.x - x / 600) < 0.001);
+    assert.ok(Math.abs(region.y - 90 / 500) < 0.001);
+    assert.ok(Math.abs(region.width - 130 / 600) < 0.001);
+    assert.ok(Math.abs(region.height - 95 / 500) < 0.001);
+  }
+});
+
+test("upload links clipped vector drawings below standalone question headings", async () => {
+  const pdf = await PDFDocument.create();
+  const page = pdf.addPage([600, 500]);
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  for (const [index, x] of [36, 330].entries()) {
+    page.drawText(`QUESTÃO 0${index + 1}`, { x, y: 450, size: 11, font });
+    page.drawText("Observe o triângulo abaixo e indique o valor.", { x, y: 430, size: 11, font });
+    page.pushOperators(pushGraphicsState(), rectangle(x + 24, 325, 120, 80), clip(), endPath());
+    page.drawLine({ start: { x: x + 36, y: 390 }, end: { x: x + 120, y: 337 }, thickness: 2 });
+    page.drawLine({ start: { x: x + 36, y: 390 }, end: { x: x + 36, y: 337 }, thickness: 2 });
+    page.drawLine({ start: { x: x + 36, y: 337 }, end: { x: x + 120, y: 337 }, thickness: 2 });
+    page.pushOperators(popGraphicsState());
+    page.drawText("A) 10\nB) 20\nC) 30", { x, y: 300, size: 11, lineHeight: 20, font });
+  }
+  const response = await request(app).post("/documents")
+    .attach("document", Buffer.from(await pdf.save()), { filename: "triangulos.pdf", contentType: "application/pdf" });
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  assert.deepEqual(response.body.questions.map((question: { number: number }) => question.number), [1, 2]);
+  for (const [index, x] of [60, 354].entries()) {
+    const [reference] = response.body.questions[index].visualReferences;
+    assert.equal(response.body.questions[index].visualReferences.length, 1);
+    assert.equal(reference.kind, "graphic");
+    assert.equal(reference.association, "automatic");
+    assert.ok(Math.abs(reference.region.x - x / 600) < .001);
+    assert.ok(Math.abs(reference.region.y - .19) < .001);
+    assert.ok(Math.abs(reference.region.width - .2) < .001);
+    assert.ok(Math.abs(reference.region.height - .16) < .001);
+  }
 });
 
 test("PATCH review question saves edits, answer key, and review status", async () => {
@@ -501,8 +563,9 @@ test("PDF extraction removes repeated header artifacts while keeping page questi
     const page = pdf.addPage([612, 792]);
     page.drawText("MARCA D AGUA DO SIMULADO 2026", { x: 50, y: 770, size: 9, font });
     page.drawText(`Questão ${pageNumber}: este é um enunciado de teste válido e completo para esta página.`, {
-      x: 50, y: 650, size: 12, font,
+      x: 50, y: 720, size: 12, font,
     });
+    page.drawText(`Gabarito: ${pageNumber}-A`, { x: 50, y: 70, size: 10, font });
   }
 
   const result = await extractDocument(Buffer.from(await pdf.save()), "application/pdf", async () => {
@@ -513,6 +576,18 @@ test("PDF extraction removes repeated header artifacts while keeping page questi
   assert.match(result.pageTexts[0] ?? "", /Questão 1/);
   assert.match(result.pageTexts[1] ?? "", /Questão 2/);
   assert.match(result.pageTexts[2] ?? "", /Questão 3/);
+  assert.match(result.pageTexts[2] ?? "", /Gabarito: 3-A/);
+});
+
+test("a standalone answer sheet supplies the key without extending the question's page range", async () => {
+  const { questions } = await identifyQuestionsDetailed([
+    "Questão 1: Quanto é 2 + 2?\nA) 3\nB) 4",
+    "Gabarito\n1-B",
+  ]);
+
+  assert.equal(questions.length, 1);
+  assert.equal(questions[0]?.answerKey, "B");
+  assert.equal(questions[0]?.pageEnd, 1);
 });
 
 test("PDF extraction uses OCR when the digital text layer is corrupted", async () => {

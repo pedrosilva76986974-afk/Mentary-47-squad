@@ -86,7 +86,7 @@ export async function publishExistingApprovedQuestions(): Promise<number> {
   let count = 0;
   for (const { document_id } of response.rows) {
     const review = await getReviewResultFromDatabase(document_id);
-    if (!review) continue;
+    if (!review || review.deletedAt) continue;
     const client = await getDatabasePool().connect();
     try {
       await client.query("BEGIN");
@@ -155,8 +155,11 @@ const bankFrom = `FROM banco.questions q JOIN LATERAL (
 ) s ON true`;
 const bankColumns = `q.id,q.prompt,q.alternatives,q.answer_key AS "answerKey",s.pedagogy,s.reviewed_by AS "reviewedBy",q.created_at AS "publishedAt",
  (SELECT jsonb_agg(jsonb_build_object('documentId',o.document_id,'questionId',o.review_question_id,'origin',o.origin,
- 'pageStart',o.page_start,'pageEnd',o.page_end,'visualReferences',o.visual_references) ORDER BY o.published_at,o.review_question_id)
- FROM banco.question_sources o WHERE o.question_id=q.id AND o.active) AS sources`;
+ 'pageStart',o.page_start,'pageEnd',o.page_end,'visualReferences',o.visual_references,
+ 'reviewState', CASE WHEN d.document_id IS NULL THEN 'unavailable' WHEN d.deleted_at IS NOT NULL THEN 'deleted' ELSE 'active' END)
+ ORDER BY o.published_at,o.review_question_id)
+ FROM banco.question_sources o LEFT JOIN extrator.review_documents d ON d.document_id=o.document_id
+ WHERE o.question_id=q.id AND o.active) AS sources`;
 async function requireBank(): Promise<void> {
   if (!isDatabaseConfigured())
     throw new DocumentValidationError("Configure o PostgreSQL para consultar o banco de questões.");

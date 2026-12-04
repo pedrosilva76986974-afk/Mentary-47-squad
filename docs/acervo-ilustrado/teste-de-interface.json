@@ -1,0 +1,51 @@
+{
+  "browser": "Chrome",
+  "total": 180,
+  "lists": [
+    {
+      "pdf": "mentary-acervo-01-individual.pdf",
+      "approved": 20,
+      "mode": "PC"
+    },
+    {
+      "pdf": "mentary-acervo-02-individual.pdf",
+      "approved": 20,
+      "mode": "PC"
+    },
+    {
+      "pdf": "mentary-acervo-03-individual.pdf",
+      "approved": 20,
+      "mode": "PC"
+    },
+    {
+      "pdf": "mentary-acervo-04-empilhado.pdf",
+      "approved": 20,
+      "mode": "celular"
+    },
+    {
+      "pdf": "mentary-acervo-05-empilhado.pdf",
+      "approved": 20,
+      "mode": "celular"
+    },
+    {
+      "pdf": "mentary-acervo-06-empilhado.pdf",
+      "approved": 20,
+      "mode": "celular"
+    },
+    {
+      "pdf": "mentary-acervo-07-colunas.pdf",
+      "approved": 20,
+      "mode": "PC"
+    },
+    {
+      "pdf": "mentary-acervo-08-colunas.pdf",
+      "approved": 20,
+      "mode": "PC"
+    },
+    {
+      "pdf": "mentary-acervo-09-colunas.pdf",
+      "approved": 20,
+      "mode": "PC"
+    }
+  ]
+}

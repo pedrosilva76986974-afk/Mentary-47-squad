@@ -1,12 +1,13 @@
 import { mkdir, readFile, writeFile, rename, rm } from "node:fs/promises";
 import { withDocumentLock } from "./document-lock.service.js";
 import { resolve } from "node:path";
-import { randomUUID, createHash } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { classifyPedagogy, classificationTargetMs, type PedagogicalSuggestion } from "./ollama.service.js";
 import { getReviewResult } from "./review-results.service.js";
 import { DocumentValidationError } from "./document-validation.service.js";
 import { isDatabaseConfigured } from "./database.service.js";
+import { CLASSIFICATION_VERSION, classificationSnapshotHash, groundPedagogicalSuggestion } from "./pedagogical-fields.service.js";
 import { getDurableClassification, startDurableClassification, cancelDurableClassification, durableClassificationIsActive, removeDurableClassification } from "./durable-classification.service.js";
 export type ClassificationJob = {
   nextIndex?: number;
@@ -37,19 +38,8 @@ function classificationFilePath(id: string) {
     `${id}.json`,
   );
 }
-/** PostgreSQL JSONB does not keep object key order, so the hash must not depend on it. */
 export function hashSnapshot(questions: unknown) {
-  const canonical = (item: unknown): unknown => {
-    if (Array.isArray(item)) return item.map(canonical);
-    if (!item || typeof item !== "object") return item;
-    return Object.fromEntries(
-      Object.entries(item)
-        .filter(([, value]) => value !== undefined)
-        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-        .map(([key, value]) => [key, canonical(value)]),
-    );
-  };
-  return createHash("sha256").update(JSON.stringify(canonical(questions))).digest("hex");
+  return classificationSnapshotHash(questions);
 }
 function questionSnapshot(
   questions: Array<{
@@ -101,7 +91,18 @@ async function save(job: ClassificationJob): Promise<void> {
 }
 export async function getClassification(id: string): Promise<ClassificationJob | undefined> {
   classificationFilePath(id);
-  return withDocumentLock(id, () => getClassificationUnlocked(id));
+  const job = await withDocumentLock(id, () => getClassificationUnlocked(id));
+  return job && groundClassificationJob(job);
+}
+
+function groundClassificationJob(job: ClassificationJob): ClassificationJob {
+  if (!job.source?.length) return job;
+  const questions = new Map(job.source.map(question => [question.id, question]));
+  const suggestions = job.suggestions.map(suggestion => {
+    const question = questions.get(suggestion.questionId);
+    return question ? groundPedagogicalSuggestion(suggestion, question.prompt, question.grade) : suggestion;
+  });
+  return { ...job, suggestions };
 }
 
 async function getClassificationUnlocked(id: string): Promise<ClassificationJob | undefined> {
@@ -121,7 +122,8 @@ async function getClassificationUnlocked(id: string): Promise<ClassificationJob 
   }
 }
 export async function startClassification(id: string): Promise<ClassificationJob | undefined> {
-  return withDocumentLock(id, () => startClassificationUnlocked(id));
+  const job = await withDocumentLock(id, () => startClassificationUnlocked(id));
+  return job && groundClassificationJob(job);
 }
 
 async function startClassificationUnlocked(id: string): Promise<ClassificationJob | undefined> {
@@ -137,7 +139,7 @@ async function startClassificationUnlocked(id: string): Promise<ClassificationJo
   const running = runningJob(id);
   if (running) return structuredClone(running);
   if (
-    existing?.version === 6 &&
+    existing?.version === CLASSIFICATION_VERSION &&
     existing?.status === "completed" &&
     existing.sourceHash === sourceHash &&
     existing.model === process.env.OLLAMA_MODEL
@@ -151,7 +153,7 @@ async function startClassificationUnlocked(id: string): Promise<ClassificationJo
   const concurrent = runningJob(id);
   if (concurrent) return structuredClone(concurrent);
   const job: ClassificationJob = {
-    version: 6,
+    version: CLASSIFICATION_VERSION,
     source: unchanged
       ? (existing.source ?? questionSnapshot(review.questions))
       : questionSnapshot(review.questions),
@@ -161,7 +163,7 @@ async function startClassificationUnlocked(id: string): Promise<ClassificationJo
     updatedAt: new Date().toISOString(),
     sourceHash,
     suggestions:
-      existing?.version === 6 &&
+      existing?.version === CLASSIFICATION_VERSION &&
       existing.sourceHash === sourceHash &&
       existing.model === process.env.OLLAMA_MODEL
         ? existing.suggestions
@@ -265,9 +267,10 @@ export async function classificationIsStale(id: string, job: ClassificationJob):
   const current = questionSnapshot(review.questions);
   if (!job.source) return hashSnapshot(current) !== job.sourceHash;
   // Accepting an AI-filled field must not invalidate remaining questions.
+  const suggestions = groundClassificationJob(job).suggestions;
   const normalized = current.map((question, index) => {
     const original = job.source![index];
-    const suggestion = job.suggestions.find((s) => s.questionId === question.id);
+    const suggestion = suggestions.find((s) => s.questionId === question.id);
     if (!original || original.id !== question.id || !suggestion) return question;
     return {
       ...question,

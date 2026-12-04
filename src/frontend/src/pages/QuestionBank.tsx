@@ -1,3 +1,5 @@
+import { QuestionIllustrations } from "../components/QuestionIllustrations.js";
+import { questionIllustrations } from "../utils/question-illustrations.js";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { PageHeader } from "../components/ui.js";
 import { Link } from "../lib/router.js";
@@ -21,6 +23,7 @@ type BankQuestion = {
     pageStart: number | null;
     pageEnd: number | null;
     visualReferences?: Array<{
+      kind: "image" | "graphic";
       page: number;
       region?: { x: number; y: number; width: number; height: number };
     }>;
@@ -242,6 +245,7 @@ export function QuestionBank() {
                   .join(" · ") || "Metadados não informados"}
               </p>
               <p className="question-text">{question.prompt}</p>
+              <QuestionIllustrations figures={questionIllustrations(question.sources)} imageClassName="bank-visual" />
               <ul className="question-alternatives">
                 {question.alternatives.map((a, i) => (
                   <li key={i}>

@@ -96,15 +96,27 @@ As questões ficam disponíveis na tela de revisão logo após o envio. Também 
 
 Os dados das revisões — texto extraído, questões, alternativas e alterações feitas pelo revisor — ficam no PostgreSQL. Os metadados de origem continuam em `src/backend/uploads/manifest.json` e os arquivos originais ficam em `src/backend/uploads/documents`; eles podem ser consultados pela rota `GET /documents/{id}/source`. O PostgreSQL e os arquivos precisam estar disponíveis para restaurar uma revisão completa. Por padrão, documentos e revisões não publicados com mais de 30 dias são removidos na inicialização e depois diariamente. Documentos vinculados a publicações ativas são protegidos para preservar imagens e rastreabilidade. Configure `MENTARY_RETENTION_DAYS` para outro prazo em dias ou use `0` para desativar a limpeza automática.
 
+### OCRia Nano
+
+Em `src/backend`, rode `npm ci` e depois `npx lit models pull ocria-nano` para instalar os pesos e o runtime local. Defina `MENTARY_OCR_ENGINE=ocria-nano` no `.env` da raiz e reinicie o backend. O Nano roda em CPU para imagens e páginas de PDF que precisam de OCR. Páginas com texto utilizável continuam usando PDF.js, e falhas do Nano são registradas no log antes de tentar o Tesseract. Use `MENTARY_OCR_ENGINE=tesseract` para selecionar o motor anterior.
+
+Rode `npm run test:ocr:nano` em `src/backend` para conferir o corpus de PNG, JPEG e PDF escaneado com o Nano. O teste acusa qualquer fallback. Os pesos são baixados à parte sob a [licença do modelo](https://huggingface.co/llamaindex/OCRia-nano-1#license).
+
 ## Banco de questões próprio
 
 Abra **BANCO DE QUESTÕES** na navegação, ou /?bank=1. A tela pesquisa enunciados e combina filtros de disciplina, série, tema, BNCC, descritor e dificuldade. Os filtros pedagógicos comparam valores completos. Há paginação, consulta das origens e recortes visuais, seleção de até 100 questões e exportação da seleção em JSON. Uma seleção que deixou de estar publicada precisa ser atualizada antes da exportação.
 
 Páginas desconhecidas podem ser salvas sem inventar uma página. Na revisão, abra **Documento original e vínculo visual** para conferir o recorte estimado, ajustar página e coordenadas e salvar a associação. OCR ilegível ou limites ambíguos permanecem para revisão humana.
 
+## Organização de questões com Ollama
+
+PDF.js e OCR produzem o texto. O parser salva os resultados iniciais e libera a revisão. O Ollama recebe uma questão incompleta por vez em segundo plano e devolve índices de linhas. O backend usa o texto original e só aceita uma reorganização com evidência, sequência de alternativas válida e preservação das opções já reconhecidas. O gabarito vem do material extraído.
+
+A espera pelo Ollama tem um orçamento de até **3 segundos por questão**. Cada melhoria aprovada pelo backend aparece na revisão assim que é salva, e a versão local da questão fica disponível quando o prazo expira ou a sugestão falha na validação. Edições concorrentes usam o controle de revisão já existente. O progresso está em `GET /documents/{id}/structure`. As melhorias salvas persistem no banco ou no armazenamento local. Reiniciar o backend interrompe a fila em memória. Configure `OLLAMA_STRUCTURE_ENABLED=0` para desativá-la ou `OLLAMA_STRUCTURE_MODEL` para usar outro modelo instalado.
+
 ## Análise pedagógica com Ollama após a extração
 
-O upload usa somente PDF.js/OCR e o parser local. O Ollama não participa da extração nem filtra as questões. Depois que a revisão aparece, o navegador solicita uma análise pedagógica em segundo plano e consulta seu andamento a cada dois segundos. A revisão continua disponível durante a análise.
+Depois que a organização de texto termina, o navegador solicita a análise pedagógica em segundo plano e consulta seu andamento a cada dois segundos. A revisão fica disponível durante as duas etapas.
 
 Configure no ambiente do backend:
 
@@ -117,19 +129,19 @@ OLLAMA_TIMEOUT_MS=300000
 OLLAMA_KEEP_ALIVE=15m
 ```
 
-Baixe o modelo com `ollama pull qwen3.5:2b` e mantenha o Ollama aberto. `QUESTION_IDENTIFIER` não controla mais a análise: a extração é sempre local e a análise pedagógica é iniciada pela rota posterior.
+Baixe o modelo com `ollama pull qwen3.5:2b` e mantenha o Ollama aberto. A análise pedagógica é iniciada pela rota posterior ao upload.
 
 O modelo identifica disciplina, tema, descritor e dificuldade estimada, sem produzir resolução, justificativa ou nota de confiança. O backend define múltipla escolha e associa disciplinas conhecidas às áreas; áreas sem mapeamento ficam vazias para revisão. Ano/série só é preenchido quando informado. BNCC continua disponível somente para preenchimento manual ou futura integração oficial.
 
-Após a extração, a classificação roda em segundo plano, uma questão por chamada, com progresso salvo a cada resultado. Timeouts têm uma nova tentativa automática; ao tentar novamente após falha, o processamento retoma as questões pendentes do mesmo conteúdo/modelo. O status, o cancelamento e a tentativa manual ficam dentro de **Classificação pedagógica**. Conforme os resultados chegam, a tela preenche automaticamente os campos pedagógicos vazios, preservando os dados informados pelo revisor. Os valores permanecem como alterações não salvas até a confirmação em **Salvar alterações**. Todos os campos pedagógicos podem ser editados manualmente. Dificuldade é uma estimativa do modelo e deve ser conferida. Texto, alternativas, gabarito e status não são modificados pela IA. Resultados antigos são recalculados no novo formato.
+Após a extração, a classificação roda em segundo plano, uma questão por chamada, com progresso salvo a cada resultado. Timeouts têm uma nova tentativa automática. Ao tentar novamente após falha, o processamento retoma as questões pendentes do mesmo conteúdo/modelo. O status, o cancelamento e a tentativa manual ficam dentro de **Classificação pedagógica**. Conforme os resultados chegam, a tela preenche automaticamente os campos pedagógicos vazios, preservando os dados informados pelo revisor. Os valores permanecem como alterações não salvas até a confirmação em **Salvar alterações**. Todos os campos pedagógicos podem ser editados manualmente. Dificuldade é uma estimativa do modelo e deve ser conferida. A classificação atualiza somente campos pedagógicos. Resultados antigos são recalculados no novo formato.
 
 API posterior ao upload:
 
 - `POST /documents/{id}/classification`: retorna HTTP 202 com o estado; inicia ou reutiliza a análise do mesmo conteúdo/modelo.
 - `GET /documents/{id}/classification`: retorna estado, sugestões e indicação de conteúdo alterado desde a análise.
-- Estados: `queued`, `running`, `completed`, `failed`. A tela permite tentar novamente após falha.
+- Estados: `queued`, `running`, `completed`, `failed`, `cancelled`. A tela permite tentar novamente após falha.
 
-A fila executa uma análise de cada vez, com uma questão por chamada e até vinte documentos ativos. Resultados e estados são persistidos em `src/backend/uploads/classifications` (ou `MENTARY_CLASSIFICATION_DIRECTORY`). Esse diretório precisa ser incluído no backup junto aos uploads. Processos interrompidos são sinalizados ao consultar a análise e podem ser repetidos; a fila não retoma sozinha após reinício. Esta implementação é para uma instância do backend, sem coordenação entre vários servidores. Falhas da IA não impedem upload nem revisão. O processamento local ainda compete pelos recursos da máquina enquanto a IA está ativa.
+A fila executa uma análise de cada vez, com uma questão por chamada e até vinte documentos ativos. Com PostgreSQL, tarefas, resultados parciais, posse e lease são persistidos em `extrator.classification_jobs`; o worker retoma tarefas interrompidas e coordena cancelamento entre processos. Sem PostgreSQL, o fallback usa `src/backend/uploads/classifications` (ou `MENTARY_CLASSIFICATION_DIRECTORY`), exige tentativa manual após reinício e permanece destinado a uma instância. Inclua banco e arquivos no backup. Falhas da IA não impedem upload nem revisão. Consulte `docs/AVALIACOES-E-INTEGRACAO.md` para limites e testes.
 
 ## Meta de desempenho da classificação
 
@@ -251,11 +263,49 @@ O workflow .github/workflows/ci.yml executa lint, builds, testes gerais, Postgre
 - [Avaliações, dashboards e contrato de integração](docs/AVALIACOES-E-INTEGRACAO.md)
 - [Exemplo fictício de aplicação](docs/EXEMPLO-AVALIACAO.json)
 - [Protocolo de homologação com professores](docs/PROTOCOLO-HOMOLOGACAO.md)
+- [Identidade visual alinhada ao site principal](docs/IDENTIDADE-VISUAL.md)
+- [Reteste de uso e validação da IA local](docs/RETESTE-USO-E-IA-2026-11-12.md)
 
 ## Avaliações e recuperação de trabalho
 
 O menu **AVALIAÇÕES** recebe aplicações em JSON e apresenta correção, indicadores por estudante/questão/BNCC/descritor, filtros e comparação de duas aplicações. Exige PostgreSQL. Os dados de exemplo não são cadastrados automaticamente. Login e permissões serão fornecidos pelo sistema principal.
 
+Para explorar o dashboard, abra **AVALIAÇÕES → Ver demonstração**. Os exemplos são locais e não gravam dados no banco. A visão geral inclui gráficos, referência de atenção ajustável, detalhes por dimensão e download CSV. No modo de dados reais, selecione uma aplicação importada para abrir os mesmos indicadores.
+
 Na revisão, habilite **Guardar rascunhos neste navegador por até 7 dias** para oferecer recuperação após recarga. Questões alteradas em outra sessão geram conflito de versão; a versão antiga não é restaurada automaticamente.
 
 Com PostgreSQL, a fila da IA passa a persistir tarefas e retomar trabalho após queda do servidor. A migração 008 é aplicada na inicialização. Consulte o guia de integração para os limites do modo por arquivos e os requisitos de armazenamento dos documentos entre servidores.
+
+## Atualização do banco e exclusão de extrações
+
+O banco sincroniza suas aprovações entre abas do mesmo navegador/origem e atualiza ao voltar à janela. **Atualizar banco** consulta alterações de outros revisores; filtros ativos continuam sendo respeitados. As consultas não reutilizam cache HTTP.
+
+Na revisão, **Excluir extração** abre confirmação e cancela a análise associada. A exclusão é reversível: **Desfazer exclusão** restaura a revisão na página atual. Questões já publicadas e documentos de origem permanecem no banco. A migração 010 adiciona a marca de exclusão sem apagar dados; será aplicada na inicialização do backend. O menu **Extrações** permite pesquisar revisões anteriores e abrir a **Lixeira**, inclusive após recarregar a página. Extrações não publicadas continuam sujeitas à política de retenção.
+
+As transições de páginas, questões e diálogos respeitam a preferência do sistema por movimento reduzido. Testes e pendências atuais: [revisão de 14/11/2026](docs/REVISAO-E-MELHORIAS-2026-11-14.md).
+
+## Novidades — 16/11/2026
+
+- **Banco de questões → Criar avaliação com seleção**: revalida até 100 questões publicadas e abre o editor com uma cópia ordenada de enunciados, alternativas, gabaritos, BNCC e descritores. Preencha escola, turma, título e respostas antes de salvar. Edições da avaliação não modificam o banco.
+- **Extrações**: histórico com busca por arquivo/identificador e paginação; **Lixeira** persistente com restauração. A revisão pode ser reaberta pelo histórico. Registros corrompidos em arquivos geram aviso, preservando a consulta dos demais.
+- Inicialização informa problemas de porta, PostgreSQL, autenticação ou arquivos sem despejar credenciais. Erro antes de abrir a porta não inicia os workers.
+- A lista do banco permanece visível durante atualização e a revisão avisa antes de fechar/recarregar quando há rascunhos.
+
+[Lista executada](docs/TAREFAS-2026-11-16.md) · [Entrega e validações](docs/ENTREGA-2026-11-16.md). Os servidores não foram iniciados nesta rodada; a integração real com PostgreSQL aguarda o serviço disponível.
+### Imagens extraídas e acervo de demonstração
+
+Abra uma revisão e expanda **Imagens extraídas e páginas do documento**. Escolha a página para ver suas imagens incorporadas, a página renderizada e as questões associadas pela origem. As imagens incorporadas compatíveis são disponibilizadas em PNG na resolução original. A página renderizada inclui gráficos vetoriais. Os recortes manuais continuam em **Documento original e vínculo visual**. A galeria mostra até 12 imagens separadas por página, com limite de oito milhões de pixels por imagem.
+
+Na pasta `src/backend`, gere e confira o [PDF de demonstração](docs/mentary-graficos-e-tabelas-01.pdf):
+
+```powershell
+node --import tsx scripts/seed-illustrated.ts
+```
+
+Com PostgreSQL disponível, publique a lista validada no banco configurado:
+
+```powershell
+node --env-file=../../.env --import tsx scripts/seed-illustrated.ts --publish
+```
+
+O comando confere as questões, alternativas e gabaritos antes de publicar. Se a lista já estiver registrada no histórico ou na lixeira, ele informa a revisão existente.

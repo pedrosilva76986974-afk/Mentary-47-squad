@@ -44,6 +44,29 @@ export type ReviewUpdate = {
   status?: Question["status"];
 };
 
+type StructureChange = {
+  beforeRevision?: string;
+  question: Question;
+};
+
+export type StructureOutcome = {
+  questionId?: string;
+  page?: number;
+  status: "applied" | "uncertain" | "timed_out" | "reviewed" | "unavailable";
+  message: string;
+};
+
+export type StructureProgress = {
+  status: "queued" | "running" | "completed" | "cancelled" | "failed";
+  total: number;
+  processed: number;
+  applied: number;
+  changes: StructureChange[];
+  outcomes?: StructureOutcome[];
+  currentQuestionId?: string;
+  reason?: string;
+};
+
 export type UploadResult = {
   publishedQuestionIds?: string[];
   status: "pending_review" | "no_questions";
@@ -55,6 +78,7 @@ export type UploadResult = {
   questionCount: number;
   questions: Question[];
   reviewUrl: string;
+  structureProgress?: StructureProgress | null;
 
   identification?: {
     method: "ollama" | "ollama+rules" | "rules";
@@ -88,11 +112,13 @@ export type PedagogicalJob = {
     discipline: string;
     questionType: string;
     grade: string;
+    bnccSkills?: string[];
     topic: string;
     descriptor: string;
     difficulty: "easy" | "medium" | "hard" | "unknown";
     processingMs?: number;
     targetMs?: number;
     targetMet?: boolean;
+    warnings?: string[];
   }>;
 };
