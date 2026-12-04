@@ -33,10 +33,16 @@ function storedDocumentPath(origin: Pick<DocumentOrigin, "id" | "mimeType">): st
   return resolve(documentDirectory(), `${origin.id}${extension}`);
 }
 
+/** Multer exposes multipart file names as latin1; recover the UTF-8 name sent by browsers. */
+function decodeFileName(name: string): string {
+  const decoded = Buffer.from(name, "latin1").toString("utf8");
+  return decoded.includes("\uFFFD") ? name : decoded;
+}
+
 async function recordDocumentOrigin(file: OriginInput): Promise<DocumentOrigin> {
   const origin: DocumentOrigin = {
     id: randomUUID(),
-    fileName: file.originalname,
+    fileName: decodeFileName(file.originalname),
     mimeType: file.mimetype,
     size: file.size,
     sha256: createHash("sha256").update(file.buffer).digest("hex"),
