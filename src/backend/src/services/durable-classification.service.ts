@@ -1,11 +1,11 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { getDatabasePool, isDatabaseConfigured } from "./database.service.js";
 import { documentTransaction } from "./document-transaction.js";
 import { getReviewResult } from "./review-results.service.js";
 import { classifyPedagogy, classificationTargetMs } from "./ollama.service.js";
 import { DocumentValidationError } from "./document-validation.service.js";
 import type { ClassificationJob } from "./pedagogical-classification.service.js";
-import { classificationIsStale } from "./pedagogical-classification.service.js";
+import { classificationIsStale, hashSnapshot } from "./pedagogical-classification.service.js";
 import type { ParsedQuestion } from "./question-parser.service.js";
 
 const workerOwner = randomUUID();
@@ -31,7 +31,7 @@ export async function startDurableClassification(id: string): Promise<Classifica
   const count = await database().query("SELECT count(*)::int AS total FROM extrator.classification_jobs WHERE state IN ('queued','running')");
   if (count.rows[0].total >= 20) throw new DocumentValidationError("Fila de análise cheia. Tente novamente mais tarde.");
   const source = unchanged && existing.source ? existing.source : review.questions.map(q => ({ id: q.id, prompt: q.prompt ?? q.text, alternatives: q.alternatives, grade: q.pedagogy?.grade, discipline: q.pedagogy?.discipline }));
-  const sourceHash = createHash("sha256").update(JSON.stringify(source)).digest("hex");
+  const sourceHash = hashSnapshot(source);
   const job: ClassificationJob = { version: 6, documentId: id, source, sourceHash, model: process.env.OLLAMA_MODEL, status: "queued", updatedAt: new Date().toISOString(), owner: workerOwner,
     suggestions: unchanged && existing.version === 6 && existing.model === process.env.OLLAMA_MODEL ? existing.suggestions : [],
     nextIndex: unchanged && existing.version === 6 && existing.model === process.env.OLLAMA_MODEL ? existing.nextIndex ?? existing.suggestions.length : 0 };

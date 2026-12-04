@@ -37,8 +37,19 @@ function classificationFilePath(id: string) {
     `${id}.json`,
   );
 }
-function hashSnapshot(questions: unknown) {
-  return createHash("sha256").update(JSON.stringify(questions)).digest("hex");
+/** PostgreSQL JSONB does not keep object key order, so the hash must not depend on it. */
+export function hashSnapshot(questions: unknown) {
+  const canonical = (item: unknown): unknown => {
+    if (Array.isArray(item)) return item.map(canonical);
+    if (!item || typeof item !== "object") return item;
+    return Object.fromEntries(
+      Object.entries(item)
+        .filter(([, value]) => value !== undefined)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([key, value]) => [key, canonical(value)]),
+    );
+  };
+  return createHash("sha256").update(JSON.stringify(canonical(questions))).digest("hex");
 }
 function questionSnapshot(
   questions: Array<{
