@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { SiteHeader } from "../components/SiteHeader.js";
+import { PageHeader } from "../components/ui.js";
+import { Link } from "../lib/router.js";
 import { readApiResponse } from "../utils/api-response.js";
 type BankQuestion = {
   id: string;
@@ -130,11 +131,13 @@ export function QuestionBank() {
   }
   return (
     <div className="page-shell">
-      <SiteHeader active="bank" />
-      <main className="bank-panel">
-        <p className="card-kicker">SEU ACERVO</p>
-        <h1>Banco de questões</h1>
-        <p>Questões aprovadas e publicadas no banco do projeto.</p>
+      <PageHeader
+        eyebrow="Gestão pedagógica"
+        title="Banco de questões"
+        description="Somente questões aprovadas na revisão humana são publicadas aqui. Pesquise, filtre e selecione questões para compor avaliações."
+        actions={<Link to="/extrator" className="button button--secondary">Importar documento</Link>}
+      />
+      <div className="bank-panel">
         <form className="bank-filters" onSubmit={search}>
           {fields.map((field) => (
             <label className="question-edit-field" key={field.key}>
@@ -263,7 +266,7 @@ export function QuestionBank() {
                       {source.pageStart === null
                         ? "Página desconhecida"
                         : `Página ${source.pageStart}${source.pageEnd !== source.pageStart ? `–${source.pageEnd}` : ""}`}{" "}
-                      · <a href={`/?review=${source.documentId}`}>Consultar revisão</a>
+                      · <Link to={`/revisao?review=${encodeURIComponent(source.documentId)}`}>Consultar revisão</Link>
                     </p>
                     {source.visualReferences
                       ?.filter((ref) => ref.region)
@@ -307,7 +310,7 @@ export function QuestionBank() {
             </ol>
           </section>
         )}
-      </main>
+      </div>
     </div>
   );
 }

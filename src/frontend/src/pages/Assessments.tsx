@@ -1,5 +1,5 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
-import { SiteHeader } from "../components/SiteHeader.js";
+import { PageHeader } from "../components/ui.js";
 import { readApiResponse } from "../utils/api-response.js";
 
 type Counts = { correct: number; incorrect: number; omitted: number; total: number; percentage: number; averageDurationMs: number | null };
@@ -24,7 +24,7 @@ export function Assessments() {
   const [data, setData] = useState<Page | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [comparison, setComparison] = useState<Detail[]>([]);
-  const [selectedId, setSelectedId] = useState("");
+  const [selectedId, setSelectedId] = useState(() => new URLSearchParams(window.location.search).get("id") ?? "");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -76,8 +76,7 @@ export function Assessments() {
     } catch (e) { setError(e instanceof Error ? e.message : "Não foi possível importar a aplicação."); }
     finally { setSaving(false); }
   }
-  return <div className="page-shell"><SiteHeader active="assessments" /><main className="bank-panel assessment-panel">
-    <p className="card-kicker">INTELIGÊNCIA AVALIATIVA</p><h1>Avaliações e dashboards</h1><p>Acompanhe as aplicações recebidas, a correção das respostas e o desempenho por estudante, questão, habilidade e descritor.</p>
+  return <div className="page-shell"><PageHeader eyebrow="Gestão pedagógica" title="Avaliações" description="Aplicações recebidas do sistema principal, com correção automática pelo gabarito e resultados por estudante, questão, habilidade BNCC e descritor." /><div className="bank-panel assessment-panel">
     <details className="assessment-import"><summary>Importar aplicação</summary><p>Selecione o arquivo JSON de uma aplicação exportada pelo sistema principal. O arquivo deve incluir questões, gabaritos, identificadores e respostas.</p><label>Arquivo de avaliação<input type="file" accept=".json,application/json" onChange={event => void chooseImport(event)} disabled={saving} /></label>{importName && <p>{importName}</p>}<button type="button" disabled={!imported || saving} onClick={() => void saveImport()}>{saving ? "Importando…" : "Importar e corrigir respostas"}</button></details>
     <form className="bank-filters assessment-filters" onSubmit={search}>{([['schoolId', 'Escola'], ['classId', 'Turma'], ['from', 'De'], ['to', 'Até']] as const).map(([key, label]) => <label key={key}>{label}<input type={key === "from" || key === "to" ? "date" : "text"} value={filters[key]} onChange={event => setFilters(current => ({ ...current, [key]: event.currentTarget.value }))} /></label>)}<button type="submit">Aplicar filtros</button></form>
     {error && <p role="alert" className="feedback error">{error}</p>}{notice && <p role="status" className="feedback success">{notice}</p>}
@@ -94,5 +93,5 @@ export function Assessments() {
       <ResultTable title="Por descritor" rows={detail.results.descriptors.filter(item => !descriptor || item.id === descriptor)} />
     </section>}
     {!!comparison.length && <section className="assessment-comparison"><h2>Comparação de aplicações</h2><p>Resultados descritivos. Aplicações com questões diferentes não medem necessariamente a mesma aprendizagem.</p><button type="button" onClick={() => setComparison([])}>Limpar comparação</button>{comparison.length < 2 && <p>Abra outra aplicação e adicione à comparação.</p>}{comparison.length === 2 && <><ResultTable title="Resultados lado a lado" rows={comparison.map(item => ({ id: `${item.title} · ${item.classId} · ${item.appliedAt}`, ...item.results.summary }))} />{comparison.map(item => <ResultTable key={item.id} title={`${item.title} — habilidades`} rows={item.results.skills} />)}</>}</section>}
-  </main></div>;
+  </div></div>;
 }
