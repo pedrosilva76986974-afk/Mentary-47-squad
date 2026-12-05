@@ -10,9 +10,14 @@ export type AssessmentInput = {
   students: Array<{ id: string; answers: Record<string, { answer: string | null; durationMs?: number }> }>;
 };
 type Counts = { correct: number; incorrect: number; omitted: number; total: number; percentage: number; timedResponses: number; totalDurationMs: number; averageDurationMs: number | null };
+/** Versão da regra de cálculo; resultados salvos com versão anterior são recalculados na inicialização. */
+export const ASSESSMENT_RESULTS_VERSION = 2;
 type AssessmentResults = {
+  version: number;
   summary: Counts;
-  students: Array<Counts & { id: string }>;
+  /** Estudantes sem nenhuma resposta: ausentes, fora de todas as médias. */
+  absentStudents: number;
+  students: Array<Counts & { id: string; absent?: true }>;
   questions: Array<Counts & { id: string; prompt: string; distribution: Record<string, number> }>;
   skills: Array<Counts & { id: string }>;
   descriptors: Array<Counts & { id: string }>;
@@ -103,10 +108,13 @@ function add(counts: Counts, outcome: "correct" | "incorrect" | "omitted", durat
 }
 export function processAssessment(input: AssessmentInput): AssessmentResults {
   const summary = empty();
-  const students = input.students.map(s => ({ id: s.id, ...empty() }));
+  // Como no SAEB, quem não marcou nenhuma alternativa é tratado como ausente, não como 0%.
+  const absent = input.students.map(s => !input.questions.some(q => s.answers[q.id]?.answer));
+  const students: AssessmentResults["students"] = input.students.map((s, i) => ({ id: s.id, ...empty(), ...(absent[i] ? { absent: true as const } : {}) }));
   const questions = input.questions.map(q => ({ id: q.id, prompt: q.prompt, ...empty(), distribution: Object.fromEntries(q.alternatives.map(a => [a.label, 0])) }));
   const skills = new Map<string, Counts>(); const descriptors = new Map<string, Counts>();
   for (const [studentIndex, student] of input.students.entries()) for (const [index, question] of input.questions.entries()) {
+    if (absent[studentIndex]) continue;
     const response = student.answers[question.id];
     const answer = response?.answer;
     const outcome = !answer ? "omitted" : answer === question.answerKey ? "correct" : "incorrect";
@@ -115,7 +123,23 @@ export function processAssessment(input: AssessmentInput): AssessmentResults {
     for (const skill of new Set(question.bnccSkills ?? [])) { const counts = skills.get(skill) ?? empty(); add(counts, outcome, response?.durationMs); skills.set(skill, counts); }
     if (question.descriptor) { const counts = descriptors.get(question.descriptor) ?? empty(); add(counts, outcome, response?.durationMs); descriptors.set(question.descriptor, counts); }
   }
-  return { summary, students, questions, skills: [...skills].map(([id, counts]) => ({ id, ...counts })), descriptors: [...descriptors].map(([id, counts]) => ({ id, ...counts })) };
+  return { version: ASSESSMENT_RESULTS_VERSION, summary, absentStudents: absent.filter(Boolean).length, students, questions, skills: [...skills].map(([id, counts]) => ({ id, ...counts })), descriptors: [...descriptors].map(([id, counts]) => ({ id, ...counts })) };
+}
+/** Recalcula aplicações e versões salvas com uma regra de cálculo anterior. */
+export async function recalculateStoredAssessments(): Promise<number> {
+  if (!isDatabaseConfigured()) return 0;
+  let updated = 0;
+  for (const table of ["avaliacoes.aplicacoes", "avaliacoes.revisoes"] as const) {
+    const key = table === "avaliacoes.aplicacoes" ? "id" : "application_id,revision";
+    const rows = await getDatabasePool().query(`SELECT ${key},payload FROM ${table} WHERE COALESCE((results->>'version')::int,1) < $1`, [ASSESSMENT_RESULTS_VERSION]);
+    for (const row of rows.rows) {
+      const results = JSON.stringify(processAssessment(row.payload as AssessmentInput));
+      if (table === "avaliacoes.aplicacoes") await getDatabasePool().query("UPDATE avaliacoes.aplicacoes SET results=$2 WHERE id=$1", [row.id, results]);
+      else await getDatabasePool().query("UPDATE avaliacoes.revisoes SET results=$3 WHERE application_id=$1 AND revision=$2", [row.application_id, row.revision, results]);
+      updated++;
+    }
+  }
+  return updated;
 }
 export class AssessmentConflictError extends Error {}
 function requireDatabase() { if (!isDatabaseConfigured()) invalid("Configure o PostgreSQL para armazenar avaliações."); }

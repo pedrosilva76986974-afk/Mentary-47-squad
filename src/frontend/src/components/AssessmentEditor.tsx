@@ -1,9 +1,16 @@
+import { studentsFromClass } from "../utils/registry-students.js";
+import { BankPicker } from "./BankPicker.js";
 import { newQuestion } from "../utils/assessment-input.js";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { AssessmentInput } from "../types/assessment.js";
 import { readApiResponse } from "../utils/api-response.js";
 import { BnccSkillEditor, type BnccSkillEditorHandle } from "./BnccSkills.js";
 import { QuestionIllustrations } from "./QuestionIllustrations.js";
+
+type RegisteredSchool = {
+  name: string;
+  classes: Array<{ name: string; students: Array<{ name: string }> }>;
+};
 
 export function AssessmentEditor({
   initial,
@@ -22,6 +29,8 @@ export function AssessmentEditor({
   const [questionIndex, setQuestionIndex] = useState(0);
   const [studentPage, setStudentPage] = useState(0);
   const [reason, setReason] = useState("");
+  const [showBank, setShowBank] = useState(false);
+  const [schools, setSchools] = useState<RegisteredSchool[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<{ message: string } | null>(null);
   const [conflict, setConflict] = useState(false);
@@ -32,6 +41,14 @@ export function AssessmentEditor({
   const requestedFocus = useRef<string>(undefined);
   const question = input.questions[questionIndex]!;
   const dirty = !!reason.trim() || JSON.stringify(input) !== JSON.stringify(initial);
+
+  useEffect(() => {
+    // Sem cadastro disponível, escola e turma continuam como texto livre.
+    void fetch("/schools")
+      .then((response) => readApiResponse<{ schools: RegisteredSchool[] }>(response))
+      .then((payload) => setSchools(payload.schools))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     editorHeading.current?.focus();
@@ -80,6 +97,36 @@ export function AssessmentEditor({
         index === questionIndex ? { ...q, ...change } : q,
       ),
     }));
+  }
+  function addFromBank(questions: AssessmentInput["questions"]) {
+    const known = new Set(input.questions.map((q) => q.id));
+    const additions = questions.filter((q) => !known.has(q.id));
+    if (!additions.length) return;
+    // A questão em branco inicial dá lugar às escolhidas no banco.
+    const kept = input.questions.filter(
+      (q) => q.prompt.trim() || q.alternatives.some((a) => a.text.trim()),
+    );
+    setInput((current) => ({
+      ...current,
+      questions: [...current.questions.filter((q) => kept.some((k) => k.id === q.id)), ...additions],
+    }));
+    setQuestionIndex(kept.length);
+  }
+  const school = schools.find((item) => item.name === input.schoolId);
+  const classNames = school?.classes.map((item) => item.name) ?? [];
+  const classStudents = school?.classes.find((item) => item.name === input.classId)?.students ?? [];
+
+  function loadClassStudents() {
+    const students = studentsFromClass(input.students, classStudents.map((item) => item.name));
+    if (students.length > 500) {
+      setError({ message: "A avaliação aceita no máximo 500 estudantes." });
+      return;
+    }
+    setInput((current) => ({ ...current, students }));
+    setStudentPage(0);
+  }
+  function leave() {
+    if (!dirty || window.confirm("Descartar as alterações não salvas desta avaliação?")) onCancel();
   }
   function payload() {
     const committedCodes = bnccEditor.current?.commitPendingCodes();
@@ -179,10 +226,7 @@ export function AssessmentEditor({
         <button
           type="button"
           disabled={saving}
-          onClick={() => {
-            if (!dirty || window.confirm("Descartar as alterações não salvas desta avaliação?"))
-              onCancel();
-          }}
+          onClick={leave}
         >
           Voltar para avaliações
         </button>
@@ -202,39 +246,77 @@ export function AssessmentEditor({
                 ["classId", "Turma"],
                 ["appliedAt", "Data da aplicação"],
               ] as const
-            ).map(([key, label]) => (
-              <label key={key}>
-                {label}
-                <input
-                  required
-                  maxLength={200}
-                  type={key === "appliedAt" ? "date" : "text"}
-                  value={input[key]}
-                  onChange={({ currentTarget }) =>
-                    setInput((current) => ({ ...current, [key]: currentTarget.value }))
-                  }
-                />
-              </label>
-            ))}
+            ).map(([key, label]) => {
+              const options =
+                key === "schoolId" ? schools.map((item) => item.name) : key === "classId" ? classNames : [];
+              const change = (value: string) =>
+                setInput((current) => ({
+                  ...current,
+                  [key]: value,
+                  ...(key === "schoolId" && schools.length ? { classId: "" } : {}),
+                }));
+              return (
+                <label key={key}>
+                  {label}
+                  {options.length ? (
+                    <select required value={input[key]} onChange={({ currentTarget }) => change(currentTarget.value)}>
+                      <option value="">Selecione</option>
+                      {/* Preserva valores de avaliações anteriores ao cadastro. */}
+                      {input[key] && !options.includes(input[key]) && (
+                        <option value={input[key]}>{input[key]} (fora do cadastro)</option>
+                      )}
+                      {options.map((option) => (
+                        <option key={option} value={option}>
+                          {option}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      required
+                      maxLength={200}
+                      type={key === "appliedAt" ? "date" : "text"}
+                      value={input[key]}
+                      onChange={({ currentTarget }) => change(currentTarget.value)}
+                    />
+                  )}
+                </label>
+              );
+            })}
           </div>
-          <section className="dashboard-card">
+          <section className="dashboard-card assessment-questions">
             <div className="dashboard-card-heading">
               <h2>Questões ({input.questions.length})</h2>
-              <button
-                type="button"
-                disabled={input.questions.length >= 200}
-                onClick={() => {
-                  requestedFocus.current = "question-prompt";
-                  setInput((current) => ({
-                    ...current,
-                    questions: [...current.questions, newQuestion()],
-                  }));
-                  setQuestionIndex(input.questions.length);
-                }}
-              >
-                Adicionar questão
-              </button>
+              <div className="dashboard-actions">
+                <button
+                  type="button"
+                  disabled={input.questions.length >= 200}
+                  onClick={() => {
+                    requestedFocus.current = "question-prompt";
+                    setInput((current) => ({
+                      ...current,
+                      questions: [...current.questions, newQuestion()],
+                    }));
+                    setQuestionIndex(input.questions.length);
+                  }}
+                >
+                  Adicionar questão
+                </button>
+                <button type="button" onClick={leave}>
+                  Voltar
+                </button>
+                <button type="button" aria-expanded={showBank} onClick={() => setShowBank((value) => !value)}>
+                  {showBank ? "Fechar banco de questões" : "Buscar no banco de questões"}
+                </button>
+              </div>
             </div>
+            {showBank && (
+              <BankPicker
+                usedIds={new Set(input.questions.map((q) => q.id))}
+                remaining={200 - input.questions.length}
+                onAdd={addFromBank}
+              />
+            )}
             <label>
               Questão em edição
               <select
@@ -384,26 +466,32 @@ export function AssessmentEditor({
               <div>
                 <h2>Respostas dos estudantes ({input.students.length})</h2>
                 <p>
-                  Respostas da questão {questionIndex + 1}. Use identificadores, sem nomes ou
-                  e-mails.
+                  Respostas da questão {questionIndex + 1}. Carregue os alunos da turma cadastrada ou informe identificadores. Não use e-mails.
                 </p>
               </div>
-              <button
-                type="button"
-                disabled={input.students.length >= 500}
-                onClick={() => {
-                  requestedFocus.current = `student-${input.students.length}`;
-                  let next = input.students.length + 1;
-                  while (input.students.some((s) => s.id === `estudante-${next}`)) next++;
-                  setInput((current) => ({
-                    ...current,
-                    students: [...current.students, { id: `estudante-${next}`, answers: {} }],
-                  }));
-                  setStudentPage(Math.floor(input.students.length / 20));
-                }}
-              >
-                Adicionar estudante
-              </button>
+              <div className="dashboard-actions">
+                {classStudents.length > 0 && (
+                  <button type="button" onClick={loadClassStudents}>
+                    Carregar alunos da turma ({classStudents.length})
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={input.students.length >= 500}
+                  onClick={() => {
+                    requestedFocus.current = `student-${input.students.length}`;
+                    let next = input.students.length + 1;
+                    while (input.students.some((s) => s.id === `estudante-${next}`)) next++;
+                    setInput((current) => ({
+                      ...current,
+                      students: [...current.students, { id: `estudante-${next}`, answers: {} }],
+                    }));
+                    setStudentPage(Math.floor(input.students.length / 20));
+                  }}
+                >
+                  Adicionar estudante
+                </button>
+              </div>
             </div>
             {input.students
               .slice(studentPage * 20, studentPage * 20 + 20)

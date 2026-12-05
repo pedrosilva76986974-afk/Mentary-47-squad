@@ -1,5 +1,6 @@
 import { questionBankRouter } from "./routes/question-bank.routes.js";
 import express from "express";
+import { saebRouter } from "./routes/saeb.routes.js";
 import { ReviewConflictError } from "./services/review-conflict.js";
 import { AssessmentConflictError } from "./services/assessment.service.js";
 import { assessmentsRouter } from "./routes/assessments.routes.js";
@@ -8,6 +9,7 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { documentsRouter } from "./routes/documents.routes.js";
 import { bnccRouter } from "./routes/bncc.routes.js";
+import { schoolsRouter } from "./routes/schools.routes.js";
 import { DocumentValidationError } from "./services/document-validation.service.js";
 import { DocumentProcessingError } from "./services/document-processing-error.js";
 
@@ -20,9 +22,11 @@ app.get("/health", (_req, res) => res.json({ status: "ok" }));
 app.use("/documents", documentsRouter);
 app.use("/questions", questionBankRouter);
 app.use("/bncc", bnccRouter);
+app.use("/saeb", saebRouter);
+app.use("/schools", schoolsRouter);
 app.use(express.static(frontendPath));
 // SPA fallback: client-side routes (/banco, /revisao, ...) serve the frontend entry point.
-app.get(/^\/(?!documents|questions|assessments|health)[^.]*$/, (req, res, next) => {
+app.get(/^\/(?!documents|questions|assessments|schools|saeb|health)[^.]*$/, (req, res, next) => {
   if (!req.accepts("html")) return next();
   res.sendFile("index.html", { root: frontendPath }, (error) => error && next());
 });

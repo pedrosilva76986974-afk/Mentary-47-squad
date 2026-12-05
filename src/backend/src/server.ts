@@ -6,6 +6,7 @@ import { cleanupExpiredDocuments } from "./services/document-retention.service.j
 import { initializeDatabase, closeDatabase } from "./services/database.service.js";
 import { migrateLegacyReviewFiles } from "./services/review-results.service.js";
 import { runDurableClassificationWorker } from "./services/durable-classification.service.js";
+import { recalculateStoredAssessments } from "./services/assessment.service.js";
 
 async function startServer(): Promise<void> {
   const port = startupPort(process.env.PORT);
@@ -23,6 +24,8 @@ async function startServer(): Promise<void> {
   if (migratedReviews > 0)
     console.log(`${migratedReviews} revisão(ões) antiga(s) migrada(s) para o PostgreSQL.`);
   await publishExistingApprovedQuestions();
+  const recalculated = await recalculateStoredAssessments();
+  if (recalculated > 0) console.log(`${recalculated} resultado(s) de avaliação recalculado(s) com a regra atual.`);
   await new Promise<Server>((resolve, reject) => {
     const server = app.listen(port);
     server.once("error", reject);

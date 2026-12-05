@@ -1,3 +1,4 @@
+import { PageHeader } from "../components/ui.js";
 import { takeAssessmentDraft } from "../utils/assessment-draft.js";
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { readApiResponse } from "../utils/api-response.js";
@@ -305,13 +306,13 @@ export function Assessments() {
     <div className="page-shell">
       <div
         className="bank-panel assessment-panel dashboard-panel"
-        aria-labelledby="assessments-title"
+        aria-label="Avaliações"
       >
-        <div className="dashboard-heading page-heading">
-          <div>
-            <h1 id="assessments-title">Avaliações</h1>
-            <p>Crie avaliações e acompanhe os resultados por escola e turma.</p>
-          </div>
+        <PageHeader
+          eyebrow="Gestão pedagógica"
+          title="Avaliações"
+          description="Crie avaliações e acompanhe os resultados por escola e turma."
+          actions={
           <div className="dashboard-actions">
             {!demo && (
               <button
@@ -333,7 +334,8 @@ export function Assessments() {
               {demo ? "Voltar às avaliações" : "Ver demonstração"}
             </button>
           </div>
-        </div>
+          }
+        />
         {demo && (
           <div className="dashboard-demo-notice" role="status">
             <strong>Você está em uma demonstração.</strong>

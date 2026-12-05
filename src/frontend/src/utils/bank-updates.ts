@@ -1,10 +1,11 @@
+import { randomId } from "./random-id.js";
 const BANK_CHANGED = "mentary:question-bank-changed";
 const key = "mentary:question-bank-version";
 
 export function notifyQuestionBankChanged() {
   window.dispatchEvent(new Event(BANK_CHANGED));
   try {
-    localStorage.setItem(key, crypto.randomUUID());
+    localStorage.setItem(key, randomId());
   } catch {
     /* Refresh on focus still works when storage is unavailable. */
   }

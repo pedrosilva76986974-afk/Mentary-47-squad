@@ -185,6 +185,7 @@ export function ReviewConflict({
       bnccSkills: "BNCC",
       descriptor: "Descritor",
       difficulty: "Dificuldade",
+      saebLevel: "Nível SAEB",
     };
     const difficulty: Record<string, string> = {
       easy: "Fácil",

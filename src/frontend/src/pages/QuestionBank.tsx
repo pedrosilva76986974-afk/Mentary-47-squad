@@ -1,3 +1,5 @@
+import { SaebFilter } from "../components/SaebFilter.js";
+import { saebName } from "../utils/saeb.js";
 import { assessmentFromBank } from "../utils/assessment-from-bank.js";
 import { setAssessmentDraft } from "../utils/assessment-draft.js";
 import { subscribeToBankUpdates } from "../utils/bank-updates.js";
@@ -19,6 +21,7 @@ type BankQuestion = {
     descriptor?: string;
     bnccSkills?: string[];
     difficulty?: string;
+    saebLevel?: string;
   };
   sources: Array<{
     documentId: string;
@@ -190,6 +193,10 @@ export function QuestionBank() {
               <option value="unknown">Não definida</option>
             </select>
           </label>
+          <label className="question-edit-field">
+            <span>Nível SAEB</span>
+            <SaebFilter value={filters.saebLevel ?? ""} onChange={(value) => setFilters((current) => ({ ...current, saebLevel: value }))} />
+          </label>
           <div className="bank-actions">
             <button type="submit">Pesquisar</button>
             <button
@@ -280,7 +287,7 @@ export function QuestionBank() {
                     </ul>
                   ) : <p>Não informadas</p>}
                 </div>
-                <p>
+                {question.pedagogy.saebLevel ? <p>{saebName(question.pedagogy.saebLevel)}</p> : <p>
                   Dificuldade:{" "}
                   {(
                     {
@@ -289,7 +296,7 @@ export function QuestionBank() {
                       hard: "Difícil",
                     } as Record<string, string>
                   )[question.pedagogy.difficulty ?? ""] ?? "Não definida"}
-                </p>
+                </p>}
               </details>
               <details>
                 <summary>Origens ({question.sources.length})</summary>

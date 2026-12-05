@@ -110,6 +110,7 @@ type BankFilters = {
   bncc?: string;
   descriptor?: string;
   difficulty?: string;
+  saebLevel?: string;
   page?: string;
   pageSize?: string;
 };
@@ -127,6 +128,7 @@ export function parseBankFilters(input: Record<string, unknown>): {
     "bncc",
     "descriptor",
     "difficulty",
+    "saebLevel",
     "page",
     "pageSize",
   ] as const) {
@@ -170,7 +172,7 @@ export async function searchQuestionBank(input: Record<string, unknown>) {
   await requireBank();
   const values: unknown[] = [],
     clauses: string[] = [];
-  for (const key of ["discipline", "grade", "topic", "descriptor", "difficulty"] as const) {
+  for (const key of ["discipline", "grade", "topic", "descriptor", "difficulty", "saebLevel"] as const) {
     if (filters[key]) {
       values.push(filters[key]);
       clauses.push(`lower(s.pedagogy->>'${key}') = lower($${values.length})`);

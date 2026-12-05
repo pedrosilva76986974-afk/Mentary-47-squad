@@ -1,9 +1,10 @@
+import { randomId } from "./random-id.js";
 import type { AssessmentInput } from "../types/assessment.js";
 export function newAssessmentInput(): AssessmentInput {
   const today = new Date();
   const appliedAt = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
   return {
-    externalId: `manual-${crypto.randomUUID()}`,
+    externalId: `manual-${randomId()}`,
     title: "",
     schoolId: "",
     classId: "",
@@ -14,7 +15,7 @@ export function newAssessmentInput(): AssessmentInput {
 }
 export function newQuestion(): AssessmentInput["questions"][number] {
   return {
-    id: crypto.randomUUID(),
+    id: randomId(),
     prompt: "",
     answerKey: "",
     alternatives: [

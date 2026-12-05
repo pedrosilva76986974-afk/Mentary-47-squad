@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
+import { SAEB_SCALES } from "./saeb-scales.data.js";
 
 let pool: Pool | undefined;
 let initialization: Promise<void> | undefined;
@@ -46,6 +47,8 @@ async function initializeDatabase(): Promise<void> {
         "009_assessment_editing_and_settings",
         "010_extraction_trash",
         "011_bncc_mec_catalog",
+        "012_school_registry",
+      "013_saeb_scales",
       ];
       for (const migrationVersion of migrationVersions) {
         const applied = await connection.query("SELECT version FROM schema_migrations WHERE version = $1", [migrationVersion]);
@@ -65,6 +68,16 @@ async function initializeDatabase(): Promise<void> {
                 code text, description text, stage text, years text, component text, sheet text, "row" integer
               )
             `, [data]);
+          }
+          if (migrationVersion === "013_saeb_scales") {
+            const rows = SAEB_SCALES.flatMap(({ id, levels }) => levels.flatMap(({ level, range, skills }) =>
+              skills.map((description, position) => ({ scale: id, level, level_range: range, position, description }))));
+            await connection.query(`
+              INSERT INTO extrator.saeb_skills (scale, level, level_range, position, description)
+              SELECT scale, level, level_range, position, description
+              FROM jsonb_to_recordset($1::jsonb) AS item(scale text, level integer, level_range text, position integer, description text)
+              ON CONFLICT DO NOTHING
+            `, [JSON.stringify(rows)]);
           }
           await connection.query("INSERT INTO schema_migrations (version) VALUES ($1)", [migrationVersion]);
           await connection.query("COMMIT");

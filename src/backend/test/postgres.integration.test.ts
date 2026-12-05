@@ -16,6 +16,7 @@ import { cleanupExpiredDocuments } from "../src/services/document-retention.serv
 import { test } from "node:test";
 import { Client } from "pg";
 import { closeDatabase, getDatabasePool, initializeDatabase } from "../src/services/database.service.js";
+import { recalculateStoredAssessments } from "../src/services/assessment.service.js";
 import { classifyPedagogy } from "../src/services/ollama.service.js";
 import { findBnccCandidates } from "../src/services/bncc-classification.service.js";
 import { getReviewResultFromDatabase, importLegacyReviewResult, saveReviewResultToDatabase } from "../src/services/postgres-review.service.js";
@@ -38,7 +39,7 @@ test("real PostgreSQL migrations, round trip, rollback and export", {
     process.env.DATABASE_URL = url.toString();
     await initializeDatabase();
     const pool = getDatabasePool();
-    assert.equal((await pool.query("SELECT * FROM schema_migrations")).rowCount, 11);
+    assert.equal((await pool.query("SELECT * FROM schema_migrations")).rowCount, 13);
     await t.test("official BNCC catalog is seeded and searchable with or without accents", async () => {
       const count = await pool.query("SELECT stage, count(*)::int AS total FROM extrator.bncc_skills GROUP BY stage ORDER BY stage");
       assert.deepEqual(count.rows, [{ stage: "EF", total: 1304 }, { stage: "EM", total: 183 }]);
@@ -256,12 +257,18 @@ test("real PostgreSQL migrations, round trip, rollback and export", {
     await t.test("assessment HTTP import is durable, idempotent, filtered and rejects conflicting imports", async () => {
       const imported = await request(app).post("/assessments").send(assessmentFixture).expect(201);
       const assessmentId = imported.body.id;
-      assert.equal(imported.body.results.summary.percentage, 33.33);
+      assert.equal(imported.body.results.summary.percentage, 50);
       const duplicateAssessment = await request(app).post("/assessments").send(assessmentFixture).expect(200);
       assert.equal(duplicateAssessment.body.id, assessmentId);
       await request(app).post("/assessments").send({ ...assessmentFixture, title: "Dados diferentes" }).expect(409);
       const storedAssessment = await request(app).get(`/assessments/${assessmentId}`).expect(200);
       assert.equal(storedAssessment.body.results.students.length, 3);
+      // Resultados gravados com a regra antiga são recalculados na inicialização.
+      await getDatabasePool().query("UPDATE avaliacoes.aplicacoes SET results=results - 'version' || '{\"absentStudents\":0}' WHERE id=$1", [assessmentId]);
+      assert.equal(await recalculateStoredAssessments(), 1);
+      const recalculated = await request(app).get(`/assessments/${assessmentId}`).expect(200);
+      assert.equal(recalculated.body.results.absentStudents, 1);
+      assert.equal(recalculated.body.results.version, 2);
       assert.equal(storedAssessment.body.questions[0].id, assessmentFixture.questions[0]!.id);
       assert.deepEqual(storedAssessment.body.questions[0].bnccSkills, assessmentFixture.questions[0]!.bnccSkills);
       assert.equal("students" in storedAssessment.body, false, "Dashboard must not expose the raw student answer payload");
