@@ -1,3 +1,4 @@
+import { findSaebLevel, saebScaleId } from "./saeb.service.js";
 import { regionMatchesQuestion } from "./question-regions.service.js";
 import { createHash } from "node:crypto";
 import { ReviewConflictError } from "./review-conflict.js";
@@ -34,6 +35,7 @@ type ReviewQuestion = ParsedQuestion & {
     bnccSkills?: string[];
     descriptor?: string;
     difficulty?: "easy" | "medium" | "hard" | "unknown";
+    saebLevel?: string;
     userId?: string;
     institutionId?: string;
   };
@@ -130,6 +132,8 @@ async function saveReviewResult(
           return owners[0] === regions[0] ? [{ ...reference, association: "automatic" as const }] : [];
         }
         if (owners.length === 1 && regions.length === 0) return [];
+        // Enfeite pequeno no cabeçalho ou rodapé (código de barras, logotipo) fora de toda questão.
+        if (!owners.length && pageRegions.length > 0 && visual.height < .06 && (visual.y < .06 || visual.y + visual.height > .94)) return [];
         return [{ ...reference, association: "unconfirmed" as const }];
       }
       if (regions.length !== 1 || reference.extractionWarning) return { ...reference, association: "unconfirmed" as const };
@@ -320,6 +324,15 @@ async function updateReviewQuestionUnlocked(
     if ("difficulty" in changes) {
       if (!["easy", "medium", "hard", "unknown"].includes(String(changes.difficulty))) throw new DocumentValidationError("Nível de dificuldade inválido.");
       pedagogy.difficulty = changes.difficulty as PedagogyMetadata["difficulty"];
+    }
+    if ("saebLevel" in changes) {
+      const value = changes.saebLevel;
+      if (value !== undefined && value !== "" && !(await findSaebLevel(value))) throw new DocumentValidationError("Nível SAEB inválido.");
+      pedagogy.saebLevel = (value as string) || undefined;
+    }
+    // Trocar disciplina ou série invalida o nível escolhido em outra escala.
+    if (pedagogy.saebLevel && (await findSaebLevel(pedagogy.saebLevel))?.scale !== saebScaleId(pedagogy.discipline, pedagogy.grade)) {
+      delete pedagogy.saebLevel;
     }
     question.pedagogy = pedagogy;
   }

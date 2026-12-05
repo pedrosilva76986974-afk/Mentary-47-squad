@@ -30,21 +30,39 @@ function columnSplit(anchors: PositionedText[]): number | undefined {
 }
 
 function collectIllustrations(lines: PositionedText[], columnEnd: number, excluded: Set<PositionedText>): Region[] {
-  const anchors = questionAnchors(lines);
+  // Aceita também o título sozinho na linha ("QUESTÃO 01").
+  const anchors = lines.filter(line => {
+    const heading = classifyQuestionLine(line.text);
+    return heading.kind === "explicit-label" && heading.number > 0 && (Boolean(heading.text.trim()) || /^quest/iu.test(line.text.trim()));
+  });
   return anchors.flatMap((anchor, index) => {
     const end = anchors[index + 1]?.y ?? 1;
     const following = lines.filter(line => line.y >= anchor.y && line.y < end);
-    const firstOption = following.findIndex(line => /^\s*(?:\(?A\s*[).:\]]|AJ\s*(?=\d))/i.test(line.text)
+    const firstOption = following.findIndex(line => /^\s*(?:[([]?A\s*[).:\]]|AJ\s*(?=\d))/i.test(line.text)
       && Math.abs(line.x - anchor.x) < .065);
-    if (firstOption < 1 || !following.slice(firstOption + 1).some(line => /^\s*\(?B\s*[).:\]]/i.test(line.text)
-      && Math.abs(line.x - anchor.x) < .065)) return [];
+    // A alternativa B pode vir abaixo da A ou ao lado dela (na mesma linha, às vezes lida antes da A).
+    if (firstOption < 1 || !following.some((line, index) => index !== firstOption && /^\s*[([]?B\s*[).:\]]/i.test(line.text)
+      && line.x >= anchor.x - .065 && line.y >= following[firstOption]!.y - .01)) return [];
     const beforeOptions = following.slice(0, firstOption);
-    const promptEnd = beforeOptions.map(line => /\?\s*$/u.test(line.text)).lastIndexOf(true);
-    if (promptEnd < 0 || !beforeOptions.slice(0, promptEnd + 1).some(line => figureMention.test(line.text))) return [];
+    let promptEnd = beforeOptions.map(line => /\?\s*$/u.test(line.text)).lastIndexOf(true);
+    let below = following[firstOption]!;
+    if (promptEnd < 0 || !beforeOptions.slice(0, promptEnd + 1).some(line => figureMention.test(line.text))) {
+      // Sem pergunta que cite a figura: o maior vão sem texto antes das alternativas é a figura.
+      // Rótulos curtos (medidas, letras) ficam dentro do desenho e não interrompem o vão.
+      const textual = [...beforeOptions.filter(line => line === anchor || line.width >= .15), below];
+      let widest = { index: -1, gap: .035 };
+      for (let index = 0; index < textual.length - 1; index += 1) {
+        const gap = textual[index + 1]!.y - (textual[index]!.y + textual[index]!.height);
+        if (gap >= widest.gap) widest = { index, gap };
+      }
+      if (widest.index < 0) return [];
+      promptEnd = beforeOptions.indexOf(textual[widest.index]!);
+      below = textual[widest.index + 1]!;
+    }
     const lastPrompt = beforeOptions[promptEnd]!;
-    const y = lastPrompt.y + lastPrompt.height + .004;
-    const bottom = following[firstOption]!.y - .005;
-    if (bottom - y < .06) return [];
+    const y = lastPrompt.y + lastPrompt.height + .01;
+    const bottom = below.y - .005;
+    if (bottom - (lastPrompt.y + lastPrompt.height) < .035) return [];
     for (let option = firstOption + 2; option < following.length - 1; option += 1) {
       const previous = following[option - 1]!;
       const current = following[option]!;
@@ -65,7 +83,14 @@ function collectIllustrations(lines: PositionedText[], columnEnd: number, exclud
 export function organizeOcrPage(recognition: { text: string; lines: PositionedText[] }) {
   const lines = recognition.lines.map(line => ({ ...line })).sort(readOrder);
   const anchors = questionAnchors(lines);
-  const split = columnSplit(anchors);
+  // Em prova de duas colunas o título costuma vir sozinho ("QUESTÃO 14").
+  const headings = anchors.length ? anchors : lines.filter(line => {
+    const heading = classifyQuestionLine(line.text);
+    return heading.kind === "explicit-label" && heading.number > 0 && /^quest/iu.test(line.text.trim());
+  });
+  // Título curto não marca o meio do vão: a divisão fica rente à coluna direita.
+  const rightStart = Math.min(...headings.filter(line => line.x - Math.min(...headings.map(item => item.x)) > .28).map(line => line.x));
+  const split = anchors.length ? columnSplit(anchors) : Number.isFinite(rightStart) ? rightStart - .012 : undefined;
   const excluded = new Set<PositionedText>();
   if (split === undefined) {
     if (mergedQuestionNumbers(lines).length) return { text: recognition.text, split, illustrations: [] };
@@ -76,7 +101,7 @@ export function organizeOcrPage(recognition: { text: string; lines: PositionedTe
     };
   }
 
-  const start = Math.min(...anchors.map(line => line.y)) - .005;
+  const start = Math.min(...headings.map(line => line.y)) - .005;
   const header = lines.filter(line => line.y < start);
   const body = lines.filter(line => line.y >= start);
   const left = body.filter(line => line.x < split && line.x + line.width <= split + .005);

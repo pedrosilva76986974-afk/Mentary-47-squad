@@ -20,11 +20,13 @@ export function locateQuestionRegions(lines: PositionedText[], page: number, col
     const right = columns && anchor.x >= rightStart;
     const next = anchors.filter(other => other.y > anchor.y + .005 && (!columns || (other.x >= rightStart) === right)).sort((a,b) => a.y-b.y)[0];
     const y = Math.max(0, anchor.y - .012);
-    const text = anchor.text || lines.filter(line =>
-      line.y > anchor.y + .003 && line.y < Math.min(anchor.y + .045, next?.y ?? 1)
+    const below = (limit: number) => lines.filter(line =>
+      line.y > anchor.y + .003 && line.y < Math.min(limit, next?.y ?? 1)
       && (!columns || (line.x >= rightStart) === right) && line.x >= anchor.x - .025
       && Math.abs(line.x - anchor.x) <= .12,
     ).sort((a, b) => a.y - b.y || a.x - b.x)[0]?.text.trim();
+    // Questões que começam por uma imagem têm o primeiro texto mais abaixo do título.
+    const text = anchor.text || below(anchor.y + .045) || below(1);
     if (!text) return [];
     return [{ page, number: anchor.number, text,
       region: { x: right ? split : 0, y, width: columns ? (right ? 1 - split : split) : 1, height: Math.max(.01, (next ? next.y - .012 : 1) - y) } }];

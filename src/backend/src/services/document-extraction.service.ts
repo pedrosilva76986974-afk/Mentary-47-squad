@@ -93,8 +93,11 @@ function questionPageLayout(items: unknown[], pageWidth: number): QuestionPageLa
   const anchors = positioned.filter(part => part.width < pageWidth * 0.2 && classifyQuestionLine(part.text).kind === "explicit-label");
   const left = Math.min(...anchors.map(part => part.x));
   const right = Math.min(...anchors.filter(part => part.x >= Math.max(pageWidth * 0.43, left + pageWidth * 0.28)).map(part => part.x));
-  const split = right - pageWidth * 0.01;
-  const isTwoColumn = Number.isFinite(split)
+  // Página de continuação: o único título está na direita e a esquerda segue a questão anterior.
+  const onlyRight = !Number.isFinite(right) && Number.isFinite(left) && left >= pageWidth * 0.43;
+  const split = (onlyRight ? left : right) - pageWidth * 0.01;
+  const crossing = positioned.some(part => part.text && part.x < split && part.x + part.width > split + pageWidth * 0.01);
+  const isTwoColumn = Number.isFinite(split) && !(onlyRight && crossing)
     && positioned.filter(part => part.text && part.x + part.width <= split).length >= 3
     && positioned.filter(part => part.text && part.x >= split).length >= 3;
 
@@ -103,7 +106,7 @@ function questionPageLayout(items: unknown[], pageWidth: number): QuestionPageLa
   const markersByMargin = new Map<string, typeof positioned>();
   const margins = [...new Set(anchors.map(part => Math.round(part.x)))];
   for (const part of positioned) {
-    const margin = margins.find(x => Math.abs(part.x - x) < 2);
+    const margin = margins.find(x => Math.abs(part.x - x) < 3);
     if (margin === undefined || !/^[A-E]$/.test(part.text)) continue;
     const key = `${margin}:${part.font ?? ""}`;
     const markers = markersByMargin.get(key) ?? [];
@@ -234,9 +237,30 @@ function groupAlignedRows(lines: PositionedLine[]): PositionedLine[][] {
   return rows;
 }
 
+/** O quadro "rascunho de gabarito" não pertence a nenhuma questão. */
+function dropAnswerDraft(lines: string[]): string[] {
+  const start = lines.findIndex(line => /^\s*rascunho\s+(?:de|do)\s+gabarito/iu.test(line));
+  if (start < 0) return lines;
+  const next = lines.findIndex((line, index) => index > start && classifyQuestionLine(line).kind === "explicit-label");
+  return [...lines.slice(0, start), ...(next < 0 ? [] : lines.slice(next))];
+}
+
+/** Texto nativo bom o bastante dispensa o OCR: cada questão traz as alternativas A e B. */
+function hasCompleteQuestions(text: string): boolean {
+  const lines = text.split("\n");
+  const starts = lines.flatMap((line, index) => classifyQuestionLine(line).kind === "explicit-label" ? [index] : []);
+  // A última questão pode continuar na página seguinte.
+  const checked = starts.length > 1 ? starts.slice(0, -1) : starts;
+  return checked.length > 0 && checked.every((start, index) => {
+    const block = lines.slice(start, starts[index + 1]).join("\n");
+    // Letra em círculo sai sem pontuação ("A Fila"), por isso a segunda forma.
+    return /^(?:\s*[([]?[aA]\s*[).:\]]|A[ \t]+\S)/mu.test(block) && /^(?:\s*[([]?[bB]\s*[).:\]]|B[ \t]+\S)/mu.test(block);
+  });
+}
+
 function groupPageText(items: unknown[], pageWidth: number, repeatedArtifacts = new Set<string>(), layout = questionPageLayout(items, pageWidth)): string {
   const lines = getPositionedLines(items, pageWidth, repeatedArtifacts, layout);
-  if (layout.columnSplit !== undefined) return reconstructColumnOrder(lines, layout.columnSplit, pageWidth).join("\n");
+  if (layout.columnSplit !== undefined) return dropAnswerDraft(reconstructColumnOrder(lines, layout.columnSplit, pageWidth)).join("\n");
   const alignedRows = groupAlignedRows(lines);
   const gridRows = alignedRows.filter((row) => {
     const columns = row.slice().sort((left, right) => left.left - right.left);
@@ -250,7 +274,7 @@ function groupPageText(items: unknown[], pageWidth: number, repeatedArtifacts = 
   const ordered = columnSplit === undefined
     ? lines.map((line) => line.text)
     : reconstructColumnOrder(lines, columnSplit, pageWidth);
-  return ordered.join("\n");
+  return dropAnswerDraft(ordered).join("\n");
 }
 
 function hasBrokenTextLayer(text: string): boolean {
@@ -313,7 +337,10 @@ async function extractPdf(buffer: Buffer, recognize: ImageRecognizer, signal?: A
       const layout = questionPageLayout(items, width);
       const digitalPageText = groupPageText(items, width, repeatedArtifacts, layout);
       const visuals = await detectVisualReferences(page, pageNumber, signal);
-      if (!hasBrokenTextLayer(digitalPageText) && !mayContainScannedQuestions(digitalPageText, visuals)) {
+      // Com o OCRia Nano ativo, páginas em duas colunas com texto nativo incompleto passam pelo OCR.
+      const forceNano = process.env.MENTARY_OCR_ENGINE === "ocria-nano" && layout.columnSplit !== undefined
+        && !hasCompleteQuestions(digitalPageText);
+      if (!forceNano && !hasBrokenTextLayer(digitalPageText) && !mayContainScannedQuestions(digitalPageText, visuals)) {
         visualPages.push(...visuals);
         const meta = pageContents[pageNumber - 1]!;
         const split = layout.columnSplit === undefined ? undefined : (layout.columnSplit - meta.xMin) / width;
