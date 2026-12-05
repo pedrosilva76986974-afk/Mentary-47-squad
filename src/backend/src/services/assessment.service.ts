@@ -11,14 +11,18 @@ export type AssessmentInput = {
 };
 type Counts = { correct: number; incorrect: number; omitted: number; total: number; percentage: number; timedResponses: number; totalDurationMs: number; averageDurationMs: number | null };
 /** Versão da regra de cálculo; resultados salvos com versão anterior são recalculados na inicialização. */
-export const ASSESSMENT_RESULTS_VERSION = 2;
+export const ASSESSMENT_RESULTS_VERSION = 3;
 type AssessmentResults = {
   version: number;
   summary: Counts;
   /** Estudantes sem nenhuma resposta: ausentes, fora de todas as médias. */
   absentStudents: number;
   students: Array<Counts & { id: string; absent?: true }>;
-  questions: Array<Counts & { id: string; prompt: string; distribution: Record<string, number> }>;
+  /**
+   * discrimination: acerto dos 27% com mais acertos na prova menos o dos 27% com menos (-1 a 1).
+   * null quando há menos de 10 estudantes presentes, pouco para separar os grupos.
+   */
+  questions: Array<Counts & { id: string; prompt: string; answerKey: string; distribution: Record<string, number>; discrimination: number | null }>;
   skills: Array<Counts & { id: string }>;
   descriptors: Array<Counts & { id: string }>;
 };
@@ -111,7 +115,7 @@ export function processAssessment(input: AssessmentInput): AssessmentResults {
   // Como no SAEB, quem não marcou nenhuma alternativa é tratado como ausente, não como 0%.
   const absent = input.students.map(s => !input.questions.some(q => s.answers[q.id]?.answer));
   const students: AssessmentResults["students"] = input.students.map((s, i) => ({ id: s.id, ...empty(), ...(absent[i] ? { absent: true as const } : {}) }));
-  const questions = input.questions.map(q => ({ id: q.id, prompt: q.prompt, ...empty(), distribution: Object.fromEntries(q.alternatives.map(a => [a.label, 0])) }));
+  const questions = input.questions.map(q => ({ id: q.id, prompt: q.prompt, answerKey: q.answerKey, ...empty(), distribution: Object.fromEntries(q.alternatives.map(a => [a.label, 0])), discrimination: null as number | null }));
   const skills = new Map<string, Counts>(); const descriptors = new Map<string, Counts>();
   for (const [studentIndex, student] of input.students.entries()) for (const [index, question] of input.questions.entries()) {
     if (absent[studentIndex]) continue;
@@ -122,6 +126,17 @@ export function processAssessment(input: AssessmentInput): AssessmentResults {
     if (answer) questions[index]!.distribution[answer]!++;
     for (const skill of new Set(question.bnccSkills ?? [])) { const counts = skills.get(skill) ?? empty(); add(counts, outcome, response?.durationMs); skills.set(skill, counts); }
     if (question.descriptor) { const counts = descriptors.get(question.descriptor) ?? empty(); add(counts, outcome, response?.durationMs); descriptors.set(question.descriptor, counts); }
+  }
+  // Índice de discriminação: a questão separa quem foi bem de quem foi mal na prova?
+  const present = input.students.flatMap((student, index) => absent[index] ? [] : [{ student, score: students[index]!.correct }]);
+  if (present.length >= 10) {
+    const ranked = present.sort((a, b) => b.score - a.score);
+    const size = Math.max(1, Math.round(ranked.length * 0.27));
+    const upper = ranked.slice(0, size), lower = ranked.slice(-size);
+    const rate = (group: typeof ranked, question: AssessmentInput["questions"][number]) =>
+      group.filter(({ student }) => student.answers[question.id]?.answer === question.answerKey).length / group.length;
+    for (const [index, question] of input.questions.entries())
+      questions[index]!.discrimination = Math.round((rate(upper, question) - rate(lower, question)) * 100) / 100;
   }
   return { version: ASSESSMENT_RESULTS_VERSION, summary, absentStudents: absent.filter(Boolean).length, students, questions, skills: [...skills].map(([id, counts]) => ({ id, ...counts })), descriptors: [...descriptors].map(([id, counts]) => ({ id, ...counts })) };
 }
