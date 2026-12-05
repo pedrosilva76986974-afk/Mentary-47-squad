@@ -254,6 +254,24 @@ Remove-Item Env:MENTARY_POSTGRES_TEST
 
 O teste exige permissão para criar um banco temporário. Ele cria um nome aleatório, valida migrações, persistência, rollback e a view de exportação, e remove somente esse banco de teste ao terminar. A suíte comum ignora esse teste quando `MENTARY_POSTGRES_TEST` não está ativado. O teste não publica questões em `public.questions`.
 
+## Documentação da API (Swagger)
+
+Com o backend ligado, abra `http://localhost:3000/docs` (ou `http://localhost:5173/docs` pelo Vite). A especificação OpenAPI 3.1 fica em `/openapi.json` e é escrita em `src/backend/src/docs/openapi.ts`. O teste `openapi.test.ts` falha se uma rota nova não estiver documentada. O Swagger UI vem do pacote `swagger-ui-dist`, sem depender de internet.
+
+## Rodar tudo com Docker
+
+Além do banco, o `docker-compose.yml` tem o serviço `app` (API + interface compilada), que só sobe quando pedido:
+
+```powershell
+docker compose --profile app up -d --build
+```
+
+- Abra `http://localhost:3000`. A porta pode ser trocada com `MENTARY_DOCKER_PORT` no `.env` (por exemplo, se o `npm run dev` já estiver usando a 3000).
+- O container usa a mesma senha do banco do `.env` e fala com o PostgreSQL pela rede interna do Docker. Como o banco, a porta da aplicação só abre para este computador (`127.0.0.1`).
+- O Ollama continua rodando fora do container; o `app` acessa por `host.docker.internal:11434`. Para outro endereço, defina `OLLAMA_DOCKER_URL`.
+- Os arquivos enviados ficam no volume `mentary-uploads`. Para parar só a aplicação: `docker compose --profile app stop app`.
+- Mudar o `docker-compose.yml` pode recriar o container do banco; os dados ficam no volume, e a API reconecta sozinha.
+
 ## Verificações automáticas e documentação
 
 Backend: npm run lint, npm run build, npm test, npm run test:postgres e npm run test:ocr. Frontend: npm run lint e npm run build. Execute os comandos em suas respectivas pastas. Os testes PostgreSQL usam uma base temporária isolada; não apagam o banco da aplicação. OCR real pode baixar dados públicos do idioma português no primeiro uso.

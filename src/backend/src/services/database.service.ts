@@ -20,6 +20,10 @@ function getDatabasePool(): Pool {
     idleTimeoutMillis: 30_000,
     application_name: "mentary-backend",
   });
+  if (!pool.listenerCount("error")) {
+    // Sem isto, um reinício do PostgreSQL derruba a API inteira; o pool reconecta na próxima consulta.
+    pool.on("error", (error) => console.error("Conexão com o PostgreSQL perdida; tentando de novo na próxima consulta.", error.message));
+  }
   return pool;
 }
 

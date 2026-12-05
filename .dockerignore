@@ -1,0 +1,15 @@
+**/node_modules
+**/dist
+src/backend/public
+src/backend/uploads
+src/backend/C
+.env
+.env.*
+!.env.example
+.git
+.claude
+.vscode
+tmp
+docs
+test
+**/*.log
