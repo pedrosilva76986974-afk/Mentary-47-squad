@@ -164,7 +164,7 @@ export function LearningGaps() {
         </Panel>
         <Panel title="Próximo passo">
           <p className="muted">
-            Para planejar a intervenção, consulte <Link to="/planos">Planos de recomposição</Link> ou selecione questões das habilidades críticas no <Link to="/banco">Banco de questões</Link>.
+            Para planejar a intervenção, selecione questões das habilidades críticas no <Link to="/banco">Banco de questões</Link>.
           </p>
         </Panel>
       </StateWrapper>

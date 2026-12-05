@@ -11,10 +11,9 @@ export const navigation: Array<{ title: string; items: NavItem[] }> = [
     items: [
       { path: "/extrator", label: "Extrator de questões", icon: "upload" },
       { path: "/revisao", label: "Revisão de questões", icon: "review" },
-      { path: "/extracoes", label: "Extrações e lixeira", icon: "review" },
       { path: "/banco", label: "Banco de questões", icon: "bank" },
       { path: "/avaliacoes", label: "Avaliações", icon: "assessment" },
-      { path: "/turmas", label: "Turmas e estudantes", icon: "classes" },
+      { path: "/escolas", label: "Escolas", icon: "classes" },
     ],
   },
   {
@@ -22,10 +21,8 @@ export const navigation: Array<{ title: string; items: NavItem[] }> = [
     items: [
       { path: "/desempenho", label: "Desempenho", icon: "chart" },
       { path: "/lacunas", label: "Lacunas de aprendizagem", icon: "gap" },
-      { path: "/planos", label: "Planos de recomposição", icon: "plan", badge: "Em breve" },
     ],
   },
-  { title: "Conta", items: [{ path: "/configuracoes", label: "Configurações", icon: "settings" }] },
 ];
 
 function isActive(current: string, path: string): boolean {
@@ -47,7 +44,9 @@ function ApiStatus() {
       window.clearInterval(timer);
     };
   }, []);
-  const label = state === "online" ? "API conectada" : state === "offline" ? "API indisponível" : "Verificando API";
+  // Só aparece quando o servidor não responde.
+  if (state !== "offline") return null;
+  const label = "Sem conexão com o servidor";
   return (
     <span className={`api-status api-status--${state}`} role="status" title={label}>
       <i aria-hidden="true" />
@@ -112,10 +111,6 @@ export function Layout({ path, title, children }: { path: string; title: string;
           <p className="topbar__title">{title}</p>
           <div className="topbar__end">
             <ApiStatus />
-            <Link to="/extrator" className="button button--primary button--sm">
-              <Icon name="upload" size={16} />
-              <span>Importar documento</span>
-            </Link>
           </div>
         </header>
         <main id="conteudo" className="content" tabIndex={-1}>

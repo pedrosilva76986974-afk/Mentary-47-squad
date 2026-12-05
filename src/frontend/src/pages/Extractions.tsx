@@ -1,3 +1,5 @@
+import { Alert, PageHeader } from "../components/ui.js";
+import { Icon } from "../components/Icon.js";
 import { Link } from "../lib/router.js";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { BrandIcon } from "../components/BrandIcon.js";
@@ -114,17 +116,17 @@ export function Extractions() {
     <div className="page-shell">
       <div
         className="bank-panel extraction-history"
-        aria-labelledby="extractions-title"
+        aria-label="Revisão de questões"
       >
-        <div className="dashboard-heading page-heading">
-          <div>
-            <h1 id="extractions-title">Extrações e lixeira</h1>
-            <p>Retome revisões anteriores e recupere extrações excluídas.</p>
-          </div>
-          <Link className="history-new-link" to="/extrator">
-            Enviar material
-          </Link>
-        </div>
+        <PageHeader
+          eyebrow="Gestão pedagógica"
+          title="Revisão de questões"
+          description="Revise enunciados, alternativas, gabarito e classificação pedagógica, e recupere extrações excluídas. Apenas questões aprovadas são publicadas no banco."
+          actions={<Link className="button button--primary" to="/extrator"><Icon name="upload" size={16} /> Importar documento</Link>}
+        />
+        <Alert tone="ai" title="Revisão humana obrigatória">
+          A extração e a classificação pedagógica são sugestões automáticas. Nenhuma questão é aprovada sem a validação do profissional responsável.
+        </Alert>
         <div className="dashboard-views" role="group" aria-label="Situação das extrações">
           {(
             [
@@ -151,7 +153,7 @@ export function Extractions() {
         </div>
         <form className="extraction-search" role="search" aria-label="Extrações" onSubmit={search}>
           <label>
-            Buscar pelo nome do arquivo ou identificador
+            Buscar pelo nome do arquivo
             <span className="search-field">
               <BrandIcon name="search" />
               <input
@@ -165,10 +167,10 @@ export function Extractions() {
             </span>
           </label>
           <div className="bank-actions">
-            <button type="submit" className="filter-primary">Pesquisar</button>
+            <button type="submit" className="button button--primary">Pesquisar</button>
             <button
               type="button"
-              className="filter-secondary"
+              className="button button--secondary"
               disabled={!draft && !query}
               onClick={clearSearch}
             >
@@ -176,7 +178,7 @@ export function Extractions() {
             </button>
             <button
               type="button"
-              className="filter-secondary"
+              className="button button--secondary"
               disabled={loading}
               onClick={() => setAttempt((value) => value + 1)}
             >
@@ -226,15 +228,15 @@ export function Extractions() {
             </h2>
             <p>
               {query
-                ? "Experimente outro nome ou identificador."
+                ? "Experimente outro nome."
                 : state === "deleted"
                   ? "As extrações excluídas aparecerão aqui enquanto estiverem disponíveis."
                   : "Envie um documento para iniciar a primeira revisão."}
             </p>
             <div className="empty-actions">
-              {query && <button type="button" onClick={clearSearch}>Limpar busca</button>}
+              {query && <button type="button" className="button button--secondary" onClick={clearSearch}>Limpar busca</button>}
               {!query && state === "active" && (
-                <Link className="history-new-link" to="/extrator">Enviar material</Link>
+                <Link className="button button--primary" to="/extrator">Importar documento</Link>
               )}
             </div>
           </div>
@@ -247,12 +249,7 @@ export function Extractions() {
                   <h2>{entry.fileName}</h2>
                   <p>
                     {new Date(entry.processedAt).toLocaleString("pt-BR")} · {entry.pages}{" "}
-                    {entry.pages === 1 ? "página" : "páginas"} ·{" "}
-                    {entry.method === "pdf-text"
-                      ? "Texto do PDF"
-                      : entry.method === "hybrid"
-                        ? "Texto e OCR"
-                        : "OCR"}
+                    {entry.pages === 1 ? "página" : "páginas"}
                   </p>
                 </div>
                 <span className="extraction-history-count">
@@ -265,13 +262,13 @@ export function Extractions() {
                 <span>{entry.rejected} {entry.rejected === 1 ? "rejeitada" : "rejeitadas"}</span>
               </div>
               <div className="extraction-history-actions">
-                <small>ID: {entry.id}</small>
+                <span />
                 {state === "active" ? (
-                  <Link to={`/revisao?review=${encodeURIComponent(entry.id)}`}>
+                  <Link className="button button--secondary" to={`/revisao?review=${encodeURIComponent(entry.id)}`}>
                     Abrir revisão <span aria-hidden="true">→</span>
                   </Link>
                 ) : (
-                  <button type="button" disabled={!!restoring} onClick={() => void restore(entry)}>
+                  <button type="button" className="button button--primary" disabled={!!restoring} onClick={() => void restore(entry)}>
                     {restoring === entry.id ? "Restaurando…" : "Restaurar extração"}
                   </button>
                 )}
@@ -283,6 +280,7 @@ export function Extractions() {
           <nav className="bank-pagination" aria-label="Paginação de extrações">
             <button
               type="button"
+              className="button button--secondary"
               disabled={data.page <= 1 || loading}
               onClick={() => setPage(data.page - 1)}
             >
@@ -293,6 +291,7 @@ export function Extractions() {
             </span>
             <button
               type="button"
+              className="button button--secondary"
               disabled={data.page >= data.pages || loading}
               onClick={() => setPage(data.page + 1)}
             >

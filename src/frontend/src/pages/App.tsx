@@ -1,11 +1,11 @@
 import { ExtractedImages } from "../components/ExtractedImages.js";
 import { DeleteExtractionDialog } from "../components/DeleteExtractionDialog.js";
 import { ReviewChecklist, ReviewConflict } from "../components/ReviewAssistance.js";
-import { StructureOutcomes, structureOutcomeLabels } from "../components/StructureOutcomes.js";
 import type { BnccSkillEditorHandle } from "../components/BnccSkills.js";
-import { isStructuring, useQuestionStructure } from "../hooks/useQuestionStructure.js";
+import { useQuestionStructure } from "../hooks/useQuestionStructure.js";
 import { notifyQuestionBankChanged } from "../utils/bank-updates.js";
 import { rebaseDraftAfterStructure } from "../utils/review-draft.js";
+import { releaseSuggestions, SCHOOL_YEARS } from "../utils/school-years.js";
 import { classificationProgress, CLASSIFICATION_VERSION, shouldRestartClassification } from "../utils/classification-progress.js";
 import type { Question, ReviewUpdate, UploadResult, Feedback, PedagogicalJob } from "../types/review.js";
 import { clearSavedDraft, createQuestionDraft, draftStorageKey, serializeReviewDraft, parseReviewDraft, recoverableDrafts, type SavedReviewDraft } from "../utils/review-draft.js";
@@ -13,8 +13,10 @@ import { PedagogyFields } from "../components/PedagogyFields.js";
 import { PageHeader } from "../components/ui.js";
 import { Icon } from "../components/Icon.js";
 import { Link, navigate } from "../lib/router.js";
-import { methodLabel, recordDocument, useDocumentHistory } from "../lib/document-history.js";
+import { recordDocument, useDocumentHistory } from "../lib/document-history.js";
 import { VisualSourceEditor } from "../components/VisualSourceEditor.js";
+import { QuestionIllustrations } from "../components/QuestionIllustrations.js";
+import { questionIllustrations } from "../utils/question-illustrations.js";
 import { SourceViewer } from "../components/SourceViewer.js";
 import { fillEmptyPedagogy } from "../utils/pedagogy-filling.js";
 import { QuestionContentEditor } from "../components/QuestionContentEditor.js";
@@ -58,26 +60,6 @@ function errorMessage(error: unknown): string {
     return "Falha de conexão. Verifique se o servidor está ativo e tente novamente.";
   }
   return error instanceof Error ? error.message : "Falha no envio. Tente novamente.";
-}
-
-function extractionMethodLabel(method: UploadResult["method"]): string {
-  if (method === "pdf-text") return "texto do PDF";
-  if (method === "hybrid") return "texto do PDF + OCR";
-  return "OCR";
-}
-
-function durationLabel(durationMs: number): string {
-  if (durationMs < 1000) return `${durationMs} ms`;
-  const seconds = Math.round(durationMs / 1000);
-  return seconds >= 60 ? `${Math.floor(seconds / 60)} min ${seconds % 60} s` : `${seconds} s`;
-}
-
-function identifierLabel(method: NonNullable<UploadResult["identification"]>["method"]): string {
-  if (method === "ollama")
-    return "Ollama classificou o tipo; texto e separação vieram do processamento local";
-  if (method === "ollama+rules")
-    return "Ollama classificou parte das questões; regras locais mantiveram as demais";
-  return "Identificador local por regras (Ollama não foi usado)";
 }
 
 type AppProps = {
@@ -145,12 +127,7 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
   const [deletionError, setDeletionError] = useState("");
   const [removedExtraction, setRemovedExtraction] = useState<{ id: string; fileName: string } | null>(null);
   const bnccEditor = useRef<BnccSkillEditorHandle>(null);
-  const { structure, structureDisconnected } = useQuestionStructure(result?.origin.id, result?.structureProgress);
-  const structuring = isStructuring(structure);
-  const outcomes = structure?.outcomes ?? [];
-  const questionOutcomes = new Map(outcomes.flatMap(outcome =>
-    outcome.questionId ? [[outcome.questionId, outcome] as const] : [],
-  ));
+  const { structure } = useQuestionStructure(result?.origin.id, result?.structureProgress);
   useEffect(() => {
     if (!result || !structure?.changes.length || savingQuestion || deleting) return;
     const changes = new Map(structure.changes.map(change => [change.question.id, change]));
@@ -204,11 +181,18 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
 
   const [classification, setClassification] = useState<PedagogicalJob | null>(null);
   const [analysisAttempt, setAnalysisAttempt] = useState(0);
+  // undefined mantém a série já usada no servidor.
+  const [examGrade, setExamGrade] = useState<string>();
+  useEffect(() => setExamGrade(undefined), [result?.origin.id]);
   const appliedClassifications = useRef(new Set<string>());
   useEffect(() => {
-    if (!result || !classification || classification.stale || classification.version !== CLASSIFICATION_VERSION) return;
+    if (!result || !classification || classification.version !== CLASSIFICATION_VERSION) return;
+    // Sem a lista por questão (API antiga), uma alteração invalida a análise inteira.
+    if (classification.stale && !classification.staleQuestionIds) return;
+    const outdated = new Set(classification.staleQuestionIds ?? []);
     const pending = classification.suggestions.filter(
       (s) =>
+        !outdated.has(s.questionId) &&
         !appliedClassifications.current.has(
           `${result.origin.id}:${classification.sourceHash}:${s.questionId}`,
         ),
@@ -246,14 +230,31 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     const url = `/documents/${encodeURIComponent(id)}/classification`;
+    // Só o primeiro POST de um clique em "Classificar novamente" força uma nova análise.
+    let force = analysisAttempt > 0;
+    let active = false;
+    let failures = 0;
     const poll = async (start = false): Promise<void> => {
       try {
+        const forced = start && force;
+        if (forced) force = false;
         const response = await fetch(url, {
           method: start ? "POST" : "GET",
           signal: controller.signal,
+          ...(forced
+            ? { headers: { "content-type": "application/json" }, body: JSON.stringify({ force: true, grade: examGrade }) }
+            : {}),
         });
         if (!start && response.status === 404) {
           await poll(true);
+          return;
+        }
+        // A organização das questões ainda usa o Ollama: espera ela terminar e tenta de novo.
+        if (start && response.status === 409) {
+          if (forced) force = true;
+          if (controller.signal.aborted) return;
+          setClassification((current) => ({ ...current, status: "queued", suggestions: current?.suggestions ?? [] }));
+          timer = setTimeout(() => void poll(true), 3000);
           return;
         }
         const payload = await readApiResponse<PedagogicalJob>(response);
@@ -263,14 +264,22 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
         }
         if (controller.signal.aborted) return;
         setClassification(payload);
-        if (["queued", "running"].includes(payload.status)) timer = setTimeout(() => void poll(), 2000);
+        failures = 0;
+        active = ["queued", "running"].includes(payload.status);
+        if (active) timer = setTimeout(() => void poll(), 2000);
       } catch (e) {
-        if (!controller.signal.aborted)
-          setClassification({
-            status: "failed",
-            suggestions: [],
-            error: errorMessage(e),
-          });
+        if (controller.signal.aborted) return;
+        // A análise continua no servidor; uma falha passageira (API reiniciando) não a interrompe.
+        if (active && ++failures <= 30) {
+          timer = setTimeout(() => void poll(), 3000);
+          return;
+        }
+        setClassification((current) => ({
+          ...current,
+          status: "failed",
+          suggestions: current?.suggestions ?? [],
+          error: errorMessage(e),
+        }));
       }
     };
     void poll(analysisAttempt > 0);
@@ -516,7 +525,7 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
         <PageHeader
           eyebrow="Gestão pedagógica"
           title="Extrator de questões"
-          description="Importe provas, listas e atividades. O texto é extraído do PDF ou por OCR em português, as questões são separadas e seguem para revisão humana antes de entrar no banco."
+          description="Importe provas, listas e atividades. As questões são separadas e seguem para revisão antes de entrar no banco."
         />
       )}
       {!result && removedExtraction && (
@@ -650,7 +659,7 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
             </details>
           )}
           <p className="privacy-note">
-            <Icon name="check" size={14} /> O arquivo é validado (extensão, tipo e assinatura) antes do envio. Nenhuma questão é aprovada automaticamente.
+            <Icon name="check" size={14} /> Nenhuma questão é aprovada automaticamente.
           </p>
         </section>
 
@@ -671,7 +680,7 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
                       <span className="history-item__body">
                         <strong title={entry.fileName}>{entry.fileName}</strong>
                         <span>
-                          {entry.questionCount} questão(ões) · {entry.pages} pág. · {methodLabel(entry.method)}
+                          {entry.questionCount} questão(ões) · {entry.pages} pág.
                         </span>
                       </span>
                       {entry.pending > 0 ? (
@@ -706,53 +715,11 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
                   Importar outro documento
                 </Link>
                 <button type="button" className="extraction-delete-button" disabled={busy || !!savingQuestion || deleting} onClick={() => { setDeletionError(""); setConfirmDelete(true); }}>Excluir extração</button>
-              {(structure || structureDisconnected) && (
-                <div className="structure-progress" role="status">
-                  {structureDisconnected ? (
-                    <p>Reconectando para acompanhar a organização. A revisão continua disponível.</p>
-                  ) : structure && (
-                    <>
-                      <p>
-                        <strong>{structuring ? "Organizando questões com Ollama" : "Organização das questões"}</strong>
-                        {" · "}{structure.processed} de {structure.total} análises
-                        {" · "}{structure.applied} ajustadas
-                      </p>
-                      {structuring && (
-                        <progress aria-label="Análises de organização concluídas" max={Math.max(1, structure.total)} value={structure.processed} />
-                      )}
-                      {structure.reason && <p>{structure.reason}</p>}
-                    </>
-                  )}
-                </div>
-              )}
-                <StructureOutcomes outcomes={outcomes} questions={result.questions} documentId={result.origin.id} onSelect={setSelectedQuestion} />
                 <p className="review-summary">
                   {result.questionCount === 0
-                    ? "O texto foi extraído, mas não encontramos enunciados com segurança suficiente."
-                    : `${result.questionCount} questão(ões) encontradas · ${result.pages} página(s) · extração por ${extractionMethodLabel(result.method)}`}
+                    ? "Não encontramos questões neste documento."
+                    : `${result.questionCount} questão(ões) encontradas · ${result.pages} página(s)`}
                 </p>
-                {result.identification && (
-                  <details
-                    className={`identification-diagnostic ${result.identification.method === "rules" ? "is-fallback" : ""}`}
-                  >
-                    <summary>Detalhes do processamento</summary>
-                    <strong>{identifierLabel(result.identification.method)}</strong>
-                    {result.identification.model && <span>Modelo: {result.identification.model}</span>}
-                    <span>
-                      Extração PDF/OCR: {durationLabel(result.identification.extractionDurationMs ?? 0)}
-                      {result.identification.ollama
-                        ? ` · Ollama: ${durationLabel(result.identification.ollama.durationMs)}${result.identification.ollama.loadDurationMs !== undefined ? ` (carregamento ${durationLabel(result.identification.ollama.loadDurationMs)})` : ""}`
-                        : ` · Identificação: ${durationLabel(result.identification.durationMs)}`}
-                    </span>
-                    {result.identification.ollama?.promptTokens !== undefined && (
-                      <span>
-                        Tokens de entrada: {result.identification.ollama.promptTokens} · Resposta:{" "}
-                        {result.identification.ollama.outputTokens ?? 0} tokens
-                      </span>
-                    )}
-                    {result.identification.reason && <span>{result.identification.reason}</span>}
-                  </details>
-                )}
               </div>
             </div>
 
@@ -812,8 +779,6 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
                         setQuestionDrafts(current=>{const remaining={...current};if(draft)remaining[remote.id]=draft;else delete remaining[remote.id];return remaining;});
                         setConflict(null);setFeedback({kind:"warning",message:draft?"Conciliação preparada. Confira os campos e salve novamente.":"Versão salva carregada."});
                       }}/>}
-                      {structuring && structure?.currentQuestionId === question.id && <span className="classification-state" role="status">Organizando esta questão…</span>}
-                      {questionOutcomes.get(question.id) && <p className="structure-question-outcome">{structureOutcomeLabels[questionOutcomes.get(question.id)!.status]}: {questionOutcomes.get(question.id)!.message}</p>}
                       <div className="question-meta">
                         <span className="question-label">Questão {question.number ?? index + 1}</span>
                         {questionDrafts[question.id] && (
@@ -836,6 +801,7 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
                           pageEnd={questionDraft(question).pageEnd}
                           visualReferences={questionDraft(question).visualReferences}
                           questionLabel={`Questão ${question.number ?? index + 1}`}
+                          compact
                         />
                       )}
                       <div className="question-columns">
@@ -860,6 +826,9 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
                           <section className="question-section">
                             <h3>Enunciado</h3>
                             <p className="question-text">{question.prompt ?? question.text}</p>
+                            <QuestionIllustrations
+                              figures={questionIllustrations([{ documentId: result.origin.id ?? "", visualReferences: questionDraft(question).visualReferences }])}
+                            />
                             {question.missingComponents?.includes("prompt") && (
                               <p className="question-answer-empty">
                                 Enunciado não identificado com segurança; revise o texto completo.
@@ -941,8 +910,8 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
                               <div role="status" aria-live="polite">
                                 <p>{progress.message}</p>
 
-                                {(classification?.status === "running" ||
-                                  classification?.status === "queued") && (
+                                {classification?.version !== undefined && (classification.status === "running" ||
+                                  classification.status === "queued") && (
                                   <button
                                     type="button"
                                     onClick={async () => {
@@ -969,31 +938,39 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
                                 {classification?.stale && (
                                   <p>O conteúdo foi alterado após a análise. Solicite uma nova análise.</p>
                                 )}
+                                <label className="question-edit-field">
+                                  <span>Série da prova</span>
+                                  <select
+                                    value={examGrade ?? classification?.examGrade ?? ""}
+                                    disabled={classification?.status === "running" || classification?.status === "queued"}
+                                    onChange={(event) => setExamGrade(event.currentTarget.value)}
+                                  >
+                                    <option value="">Não informada</option>
+                                    {SCHOOL_YEARS.map((year) => (
+                                      <option key={year}>{year}</option>
+                                    ))}
+                                  </select>
+                                </label>
                                 <button
                                   type="button"
                                   disabled={
                                     classification?.status === "running" ||
                                     classification?.status === "queued"
                                   }
-                                  onClick={() => setAnalysisAttempt((n) => n + 1)}
+                                  onClick={() => {
+                                    setQuestionDrafts((current) => releaseSuggestions(current, result.questions, classification));
+                                    // A nova análise tem o mesmo conteúdo de origem: libera o preenchimento outra vez.
+                                    appliedClassifications.current.clear();
+                                    setAnalysisAttempt((n) => n + 1);
+                                  }}
                                 >
                                   Classificar novamente
                                 </button>
                               </div>
                             </div>
 
-                            {classification?.suggestions
-                              .filter((s) => s.questionId === question.id && s.processingMs !== undefined)
-                              .map((s) => (
-                                <p className="classification-timing" key={s.questionId}>
-                                  Tempo de classificação: {(s.processingMs! / 1000).toFixed(1)} s ·{" "}
-                                  {s.targetMet ? "Dentro" : "Acima"} da meta de {(s.targetMs ?? 15000) / 1000}{" "}
-                                  s
-                                </p>
-                              ))}
                             <p className="editor-help">
-                              A IA preenche os campos vazios. Confira os dados e salve. BNCC não é preenchida
-                              automaticamente.
+                              A IA preenche os campos vazios e sugere habilidades BNCC quando há correspondência no catálogo. Confira e salve.
                             </p>
                             <PedagogyFields
                               bnccEditorRef={bnccEditor}
