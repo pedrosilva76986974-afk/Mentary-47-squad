@@ -11,6 +11,7 @@ import { documentsRouter } from "./routes/documents.routes.js";
 import { bnccRouter } from "./routes/bncc.routes.js";
 import { schoolsRouter } from "./routes/schools.routes.js";
 import { recoveryPlansRouter } from "./routes/recovery-plans.routes.js";
+import { docsRouter } from "./docs/docs.routes.js";
 import { DocumentValidationError } from "./services/document-validation.service.js";
 import { DocumentProcessingError } from "./services/document-processing-error.js";
 
@@ -26,6 +27,7 @@ app.use((_req, res, next) => {
 app.use("/assessments", express.json({ limit: "2mb" }), assessmentsRouter);
 app.use(express.json({ limit: "100kb" }));
 app.get("/health", (_req, res) => res.json({ status: "ok" }));
+app.use(docsRouter);
 app.use("/documents", documentsRouter);
 app.use("/questions", questionBankRouter);
 app.use("/bncc", bnccRouter);
@@ -34,7 +36,7 @@ app.use("/schools", schoolsRouter);
 app.use("/recovery-plans", recoveryPlansRouter);
 app.use(express.static(frontendPath));
 // SPA fallback: client-side routes (/banco, /revisao, ...) serve the frontend entry point.
-app.get(/^\/(?!documents|questions|assessments|schools|saeb|recovery-plans|health)[^.]*$/, (req, res, next) => {
+app.get(/^\/(?!documents|questions|assessments|schools|saeb|recovery-plans|docs|health)[^.]*$/, (req, res, next) => {
   if (!req.accepts("html")) return next();
   res.sendFile("index.html", { root: frontendPath }, (error) => error && next());
 });

@@ -38,6 +38,7 @@
     "multer": "^2.4.0",
     "pdfjs-dist": "^6.3.289",
     "pg": "^8.23.1",
+    "swagger-ui-dist": "^5.36.0",
     "tesseract.js": "^7.0.0"
   },
   "optionalDependencies": {
