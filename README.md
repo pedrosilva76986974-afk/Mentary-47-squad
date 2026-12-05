@@ -75,6 +75,8 @@ npm run dev
 
 A interface ficará disponível em `http://localhost:5173` e encaminhará as chamadas da API para `http://localhost:3000`. Para confirmar que a API está ativa, acesse `http://localhost:3000/health` ou execute:
 
+Para testar no celular (na mesma rede Wi-Fi), rode `npm run dev:celular` na pasta `src/frontend` e abra no celular o endereço `Network` que o Vite mostra (ex.: `http://192.168.0.10:5173`). Só o site fica visível na rede: a API e o banco continuam fechados, porque o Vite repassa as chamadas por dentro do computador. Como o sistema não tem login, quem estiver na mesma rede também consegue abrir enquanto o comando estiver rodando; use em rede de confiança e volte para `npm run dev` depois.
+
 ```powershell
 curl.exe http://localhost:3000/health
 ```
