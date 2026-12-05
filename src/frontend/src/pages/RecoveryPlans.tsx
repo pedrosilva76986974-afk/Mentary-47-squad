@@ -1,0 +1,250 @@
+import { useEffect, useMemo, useState } from "react";
+import { Alert, Badge, EmptyState, PageHeader, Panel, Skeleton, percent } from "../components/ui.js";
+import { errorText, getJson } from "../lib/api.js";
+import { GAP_THRESHOLD, classKey, mergeGroups, useAssessmentData } from "../lib/assessments.js";
+import { Link } from "../lib/router.js";
+import { readApiResponse } from "../utils/api-response.js";
+
+type Focus = { kind: "skill" | "descriptor" | "question"; id: string; percentage: number };
+type Activity = { focus: string; title: string; objective: string; description: string; duration: string };
+type Plan = {
+  id: string; schoolId: string; classId: string; title: string; focus: Focus[]; activities: Activity[];
+  status: "pending" | "approved" | "rejected"; reviewer: string | null; reviewNote: string | null;
+  revision: number; createdAt: string; reviewedAt: string | null;
+};
+
+const statusLabel = { pending: "Aguardando aprovação", approved: "Aprovado", rejected: "Rejeitado" } as const;
+const statusTone = { pending: "warning", approved: "success", rejected: "danger" } as const;
+
+async function send<T>(path: string, method: string, body: unknown): Promise<T> {
+  return readApiResponse<T>(await fetch(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
+}
+
+export function RecoveryPlans() {
+  const { details, error, retry } = useAssessmentData(true);
+  const classes = useMemo(() => {
+    const map = new Map<string, { schoolId: string; classId: string }>();
+    for (const detail of details ?? []) map.set(classKey(detail), { schoolId: detail.schoolId, classId: detail.classId });
+    return [...map.entries()].sort((a, b) => a[1].classId.localeCompare(b[1].classId, "pt-BR"));
+  }, [details]);
+  const [selectedClass, setSelectedClass] = useState("");
+  const current = classes.find(([key]) => key === selectedClass)?.[1] ?? classes[0]?.[1];
+  const currentKey = current ? classKey(current) : "";
+
+  const gaps = useMemo<Focus[]>(() => {
+    const own = (details ?? []).filter((detail) => classKey(detail) === currentKey);
+    const below = (kind: Focus["kind"], groups: ReturnType<typeof mergeGroups>) =>
+      groups.filter((group) => group.total > 0 && group.percentage < GAP_THRESHOLD).map((group) => ({
+        kind,
+        // Questões entram pelo enunciado, que diz à IA qual conteúdo trabalhar.
+        id: kind === "question" ? (group.prompt ?? group.id).replace(/\s+/g, " ").trim().slice(0, 240) : group.id,
+        percentage: Math.round(group.percentage * 100) / 100,
+      }));
+    const themes = [
+      ...below("skill", mergeGroups(own.flatMap((detail) => detail.results.skills))),
+      ...below("descriptor", mergeGroups(own.flatMap((detail) => detail.results.descriptors))),
+    ];
+    const questions = below("question", mergeGroups(own.flatMap((detail) => detail.results.questions)));
+    return [...themes, ...questions.filter((item) => !themes.some((theme) => theme.id === item.id))].sort((a, b) => a.percentage - b.percentage);
+  }, [details, currentKey]);
+  const [chosen, setChosen] = useState<Set<string>>(new Set());
+  useEffect(() => setChosen(new Set(gaps.slice(0, 4).map((gap) => `${gap.kind}:${gap.id}`))), [gaps]);
+
+  const [plans, setPlans] = useState<Plan[] | null>(null);
+  const [plansError, setPlansError] = useState("");
+  const [generating, setGenerating] = useState(false);
+  const [generateError, setGenerateError] = useState("");
+  useEffect(() => {
+    if (!current) return;
+    const controller = new AbortController();
+    setPlans(null);
+    setPlansError("");
+    getJson<{ plans: Plan[] }>(`/recovery-plans?${new URLSearchParams({ schoolId: current.schoolId, classId: current.classId })}`, controller.signal)
+      .then((data) => setPlans(data.plans))
+      .catch((e: unknown) => !controller.signal.aborted && setPlansError(errorText(e, "Não foi possível consultar os planos.")));
+    return () => controller.abort();
+  }, [current?.schoolId, current?.classId]);
+
+  async function generate() {
+    if (!current || generating) return;
+    setGenerating(true);
+    setGenerateError("");
+    try {
+      const focus = gaps.filter((gap) => chosen.has(`${gap.kind}:${gap.id}`));
+      const plan = await send<Plan>("/recovery-plans", "POST", { schoolId: current.schoolId, classId: current.classId, focus });
+      setPlans((list) => [plan, ...(list ?? [])]);
+    } catch (e) {
+      setGenerateError(errorText(e, "Não foi possível gerar o plano."));
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  const selectedCount = gaps.filter((gap) => chosen.has(`${gap.kind}:${gap.id}`)).length;
+  return (
+    <div className="page">
+      <PageHeader
+        eyebrow="Inteligência avaliativa"
+        title="Planos de recomposição"
+        description="A IA sugere atividades para as lacunas da turma. O plano só vale depois de revisado e aprovado pelo professor ou pela equipe pedagógica."
+        actions={classes.length > 1 && (
+          <label className="field field--inline">
+            <span>Turma</span>
+            <select value={currentKey} onChange={(event) => setSelectedClass(event.currentTarget.value)}>
+              {classes.map(([key, value]) => <option key={key} value={key}>Turma {value.classId} · Escola {value.schoolId}</option>)}
+            </select>
+          </label>
+        )}
+      />
+      {error ? (
+        <Alert tone="danger" title="Não foi possível carregar os resultados">{error} <button type="button" className="link" onClick={retry}>Tentar novamente</button></Alert>
+      ) : !details ? (
+        <Panel><Skeleton lines={5} /></Panel>
+      ) : !current ? (
+        <Panel>
+          <EmptyState icon="chart" title="Nenhuma avaliação importada" action={<Link to="/avaliacoes" className="button button--secondary">Importar aplicação</Link>}>
+            Os planos partem das lacunas encontradas nos resultados das avaliações.
+          </EmptyState>
+        </Panel>
+      ) : (
+        <>
+          <Panel title="Lacunas da turma" description={`Habilidades, descritores e questões com menos de ${GAP_THRESHOLD}% de acertos. Escolha até 6 para o plano.`}>
+            {!gaps.length ? <p className="muted">Esta turma não tem lacunas abaixo do limite.</p> : (
+              <>
+                <ul className="plan-gaps">
+                  {gaps.map((gap) => {
+                    const key = `${gap.kind}:${gap.id}`;
+                    const checked = chosen.has(key);
+                    return (
+                      <li key={key}>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            disabled={!checked && selectedCount >= 6}
+                            onChange={() => setChosen((set) => {
+                              const next = new Set(set);
+                              if (next.has(key)) next.delete(key);
+                              else next.add(key);
+                              return next;
+                            })}
+                          />
+                          <span>{gap.id}</span>
+                          <small>{gap.kind === "skill" ? "Habilidade BNCC" : gap.kind === "descriptor" ? "Descritor" : "Questão com baixo acerto"} · {percent(gap.percentage)} de acertos</small>
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <div className="plan-actions">
+                  <button type="button" className="button button--primary" disabled={!selectedCount || generating} onClick={() => void generate()}>
+                    {generating ? "Gerando plano…" : "Gerar plano com IA"}
+                  </button>
+                </div>
+                {generateError && <p className="feedback error" role="alert">{generateError}</p>}
+              </>
+            )}
+          </Panel>
+          <Alert tone="ai" title="Revisão obrigatória">As atividades são sugestões da IA. Ajuste o que for preciso e aprove antes de aplicar em sala.</Alert>
+          {plansError && <Alert tone="danger">{plansError}</Alert>}
+          {!plans && !plansError ? <Panel><Skeleton lines={4} /></Panel> : plans?.length === 0 ? (
+            <Panel><p className="muted">Nenhum plano para esta turma ainda.</p></Panel>
+          ) : plans?.map((plan) => (
+            <PlanCard key={plan.id} plan={plan} onChange={(next) => setPlans((list) => list?.map((item) => item.id === next.id ? next : item) ?? null)} />
+          ))}
+        </>
+      )}
+    </div>
+  );
+}
+
+function PlanCard({ plan, onChange }: { plan: Plan; onChange: (plan: Plan) => void }) {
+  const [activities, setActivities] = useState(plan.activities);
+  const [reviewer, setReviewer] = useState(plan.reviewer ?? "");
+  const [note, setNote] = useState(plan.reviewNote ?? "");
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState<{ kind: "error" | "success"; message: string } | null>(null);
+  useEffect(() => setActivities(plan.activities), [plan.revision]);
+  const dirty = JSON.stringify(activities) !== JSON.stringify(plan.activities);
+
+  function update(index: number, field: keyof Activity, value: string) {
+    setActivities((list) => list.map((activity, position) => position === index ? { ...activity, [field]: value } : activity));
+  }
+
+  async function save(status?: Plan["status"]) {
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const next = await send<Plan>(`/recovery-plans/${encodeURIComponent(plan.id)}`, "PATCH", {
+        expectedRevision: plan.revision,
+        ...(dirty ? { activities } : {}),
+        ...(status ? { status, reviewer, reviewNote: note } : {}),
+      });
+      onChange(next);
+      setFeedback({ kind: "success", message: status === "approved" ? "Plano aprovado." : status === "rejected" ? "Plano rejeitado." : status === "pending" ? "Plano reaberto para revisão." : "Alterações salvas. O plano volta para aprovação." });
+    } catch (e) {
+      setFeedback({ kind: "error", message: errorText(e, "Não foi possível salvar o plano.") });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Panel
+      className="plan-card"
+      title={plan.title}
+      description={`Criado em ${new Date(plan.createdAt).toLocaleString("pt-BR")}${plan.reviewedAt && plan.reviewer ? ` · ${statusLabel[plan.status]} por ${plan.reviewer} em ${new Date(plan.reviewedAt).toLocaleString("pt-BR")}` : ""}`}
+      actions={<Badge tone={statusTone[plan.status]}>{statusLabel[plan.status]}</Badge>}
+    >
+      <p className="muted">Lacunas: {plan.focus.map((item) => `${item.id} (${percent(item.percentage)})`).join(" · ")}</p>
+      {plan.reviewNote && plan.status !== "pending" && <p className="muted">Observação: {plan.reviewNote}</p>}
+      <ol className="plan-activities">
+        {activities.map((activity, index) => (
+          <li key={index} className="plan-activity">
+            <div className="plan-activity__head">
+              <label className="field">
+                <span>Atividade {index + 1}</span>
+                <input value={activity.title} maxLength={120} onChange={(event) => update(index, "title", event.currentTarget.value)} />
+              </label>
+              <label className="field">
+                <span>Duração</span>
+                <input value={activity.duration} maxLength={60} onChange={(event) => update(index, "duration", event.currentTarget.value)} />
+              </label>
+            </div>
+            {activity.focus && <small className="muted">Lacuna atendida: {activity.focus}</small>}
+            <label className="field">
+              <span>Objetivo</span>
+              <textarea rows={2} maxLength={300} value={activity.objective} onChange={(event) => update(index, "objective", event.currentTarget.value)} />
+            </label>
+            <label className="field">
+              <span>Como fazer</span>
+              <textarea rows={4} maxLength={1500} value={activity.description} onChange={(event) => update(index, "description", event.currentTarget.value)} />
+            </label>
+            {activities.length > 1 && (
+              <button type="button" className="button button--ghost button--sm" onClick={() => setActivities((list) => list.filter((_, position) => position !== index))}>
+                Remover atividade
+              </button>
+            )}
+          </li>
+        ))}
+      </ol>
+      <div className="plan-review">
+        <label className="field">
+          <span>Responsável pela decisão</span>
+          <input value={reviewer} maxLength={200} onChange={(event) => setReviewer(event.currentTarget.value)} placeholder="Nome do professor ou da coordenação" />
+        </label>
+        <label className="field">
+          <span>Observação (opcional)</span>
+          <input value={note} maxLength={1000} onChange={(event) => setNote(event.currentTarget.value)} />
+        </label>
+      </div>
+      <div className="plan-actions">
+        {dirty && <button type="button" className="button button--secondary" disabled={saving} onClick={() => void save()}>Salvar alterações</button>}
+        {plan.status !== "approved" && <button type="button" className="button button--primary" disabled={saving || !reviewer.trim()} onClick={() => void save("approved")}>Aprovar plano</button>}
+        {plan.status !== "rejected" && <button type="button" className="button button--danger" disabled={saving || !reviewer.trim()} onClick={() => void save("rejected")}>Rejeitar</button>}
+        {plan.status !== "pending" && !dirty && <button type="button" className="button button--ghost" disabled={saving} onClick={() => void save("pending")}>Reabrir revisão</button>}
+      </div>
+      {feedback && <p className={`feedback ${feedback.kind}`} role={feedback.kind === "error" ? "alert" : "status"}>{feedback.message}</p>}
+    </Panel>
+  );
+}

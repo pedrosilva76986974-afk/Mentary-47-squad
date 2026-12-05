@@ -48,7 +48,8 @@ async function initializeDatabase(): Promise<void> {
         "010_extraction_trash",
         "011_bncc_mec_catalog",
         "012_school_registry",
-      "013_saeb_scales",
+        "013_saeb_scales",
+        "014_recovery_plans",
       ];
       for (const migrationVersion of migrationVersions) {
         const applied = await connection.query("SELECT version FROM schema_migrations WHERE version = $1", [migrationVersion]);

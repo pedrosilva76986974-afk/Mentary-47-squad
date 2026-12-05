@@ -6,6 +6,7 @@ import { Extractions } from "../pages/Extractions.js";
 import { Dashboard } from "../pages/Dashboard.js";
 import { LearningGaps, Performance } from "../pages/Performance.js";
 import { QuestionBank } from "../pages/QuestionBank.js";
+import { RecoveryPlans } from "../pages/RecoveryPlans.js";
 import { EmptyState } from "./ui.js";
 import { Layout } from "./Layout.js";
 import { Link, navigate, useLocation } from "../lib/router.js";
@@ -21,6 +22,7 @@ const titles: Record<string, string> = {
   "/turmas": "Escolas",
   "/desempenho": "Desempenho",
   "/lacunas": "Lacunas de aprendizagem",
+  "/planos": "Planos de recomposição",
 };
 
 const pages: Record<string, () => ReactNode> = {
@@ -31,6 +33,7 @@ const pages: Record<string, () => ReactNode> = {
   "/turmas": () => <Schools />,
   "/desempenho": () => <Performance />,
   "/lacunas": () => <LearningGaps />,
+  "/planos": () => <RecoveryPlans />,
 };
 
 /** Legacy query-string URLs (?bank, ?assessments, ?review) keep working. */

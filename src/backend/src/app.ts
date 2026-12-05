@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { documentsRouter } from "./routes/documents.routes.js";
 import { bnccRouter } from "./routes/bncc.routes.js";
 import { schoolsRouter } from "./routes/schools.routes.js";
+import { recoveryPlansRouter } from "./routes/recovery-plans.routes.js";
 import { DocumentValidationError } from "./services/document-validation.service.js";
 import { DocumentProcessingError } from "./services/document-processing-error.js";
 
@@ -24,9 +25,10 @@ app.use("/questions", questionBankRouter);
 app.use("/bncc", bnccRouter);
 app.use("/saeb", saebRouter);
 app.use("/schools", schoolsRouter);
+app.use("/recovery-plans", recoveryPlansRouter);
 app.use(express.static(frontendPath));
 // SPA fallback: client-side routes (/banco, /revisao, ...) serve the frontend entry point.
-app.get(/^\/(?!documents|questions|assessments|schools|saeb|health)[^.]*$/, (req, res, next) => {
+app.get(/^\/(?!documents|questions|assessments|schools|saeb|recovery-plans|health)[^.]*$/, (req, res, next) => {
   if (!req.accepts("html")) return next();
   res.sendFile("index.html", { root: frontendPath }, (error) => error && next());
 });

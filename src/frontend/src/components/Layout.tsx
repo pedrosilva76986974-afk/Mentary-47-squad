@@ -21,6 +21,7 @@ export const navigation: Array<{ title: string; items: NavItem[] }> = [
     items: [
       { path: "/desempenho", label: "Desempenho", icon: "chart" },
       { path: "/lacunas", label: "Lacunas de aprendizagem", icon: "gap" },
+      { path: "/planos", label: "Planos de recomposição", icon: "plan" },
     ],
   },
 ];

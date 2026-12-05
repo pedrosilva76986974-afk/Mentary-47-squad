@@ -209,13 +209,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 .field { display: grid; gap: 6px; font-size: 13px; font-weight: 500; color: var(--text-2); }
 .field--inline { grid-auto-flow: column; align-items: center; }
-.field input, .field select,
+.field input, .field select, .field textarea,
 .question-edit-field input, .question-edit-field select, .question-edit-field textarea,
 .assessment-panel input, .assessment-panel select {
   width: 100%; min-width: 0; min-height: 38px; padding: 8px 11px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
   background: var(--surface); color: var(--text); font-size: 14px; transition: border-color 0.12s, box-shadow 0.12s;
 }
-.field input:focus, .field select:focus, .question-edit-field :is(input, select, textarea):focus, .assessment-panel :is(input, select):focus { outline: none; border-color: var(--brand-500); box-shadow: var(--ring); }
+.field input:focus, .field select:focus, .field textarea:focus, .question-edit-field :is(input, select, textarea):focus, .assessment-panel :is(input, select):focus { outline: none; border-color: var(--brand-500); box-shadow: var(--ring); }
 .inline-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
 .inline-form .field { flex: 1 1 260px; }
 
@@ -1003,3 +1003,18 @@ button.registry__name { cursor: pointer; }
 .extractor > .upload-notice { grid-area: auto; }
 .extraction-undo button { background: var(--brand-700); color: #fff; border-radius: 999px; padding-inline: 1.1rem; }
 .extraction-undo button:disabled { opacity: .55; cursor: not-allowed; }
+
+/* Planos de recomposição */
+.plan-gaps { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
+.plan-gaps label { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); cursor: pointer; }
+.plan-gaps small { grid-column: 2; color: var(--text-3); }
+.plan-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.plan-activities { margin: 12px 0 0; padding: 0; list-style: none; display: grid; gap: 12px; }
+.plan-activity { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); }
+.plan-activity__head { display: grid; grid-template-columns: 1fr minmax(140px, 200px); gap: 10px; }
+.plan-activity textarea { resize: vertical; }
+.plan-activity .button--ghost { justify-self: start; }
+.plan-review { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+@media (max-width: 700px) {
+  .plan-activity__head, .plan-review { grid-template-columns: 1fr; }
+}

@@ -12,6 +12,7 @@ export default defineConfig({
       "/schools": { target: "http://localhost:3000", changeOrigin: true },
       "/bncc": { target: "http://localhost:3000", changeOrigin: true },
       "/saeb": { target: "http://localhost:3000", changeOrigin: true },
+      "/recovery-plans": { target: "http://localhost:3000", changeOrigin: true },
       "/assessments": { target: "http://localhost:3000", changeOrigin: true },
       "/questions": { target: "http://localhost:3000", changeOrigin: true },
       "/documents": {
