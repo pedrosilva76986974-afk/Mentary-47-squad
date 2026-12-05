@@ -1,3 +1,4 @@
+import { documentTransaction } from "./document-transaction.js";
 import { getDatabasePool, initializeDatabase, isDatabaseConfigured } from "./database.service.js";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -16,6 +17,31 @@ function getRetentionDays(): number {
     throw new Error("MENTARY_RETENTION_DAYS deve ser um inteiro maior ou igual a zero.");
   }
   return days;
+}
+
+/** Publicada no banco ou usada em avaliação: não pode sair. */
+async function isDocumentProtected(id: string): Promise<boolean> {
+  if (!isDatabaseConfigured()) return false;
+  const protectedRows = await (documentTransaction.getStore()?.client ?? getDatabasePool()).query(
+    `SELECT 1
+     WHERE EXISTS (SELECT 1 FROM banco.question_sources WHERE active AND document_id=$1)
+        OR EXISTS (SELECT 1 FROM avaliacoes.aplicacoes WHERE payload @> $2::jsonb)
+        OR EXISTS (SELECT 1 FROM avaliacoes.revisoes WHERE payload @> $2::jsonb)`,
+    [id, JSON.stringify({ questions: [{ illustrations: [{ documentId: id }] }] })],
+  );
+  return Boolean(protectedRows.rowCount);
+}
+
+/** Apaga de vez uma extração, salvo se estiver em análise ou protegida. */
+async function removeStoredExtraction(id: string): Promise<boolean> {
+  return withDocumentLock(id, async () => {
+    if (await classificationIsActiveAcrossServers(id)) return false;
+    if (await isDocumentProtected(id)) return false;
+    await removeReviewResult(id);
+    await removeClassification(id);
+    await removeDocumentOrigin(id);
+    return true;
+  });
 }
 
 async function cleanupExpiredDocuments(now = Date.now()): Promise<number> {
@@ -49,25 +75,9 @@ async function cleanupExpiredDocuments(now = Date.now()): Promise<number> {
   }
   let removed = 0;
   for (const id of new Set(expiredIds)) {
-    removed += await withDocumentLock(id, async () => {
-      if (await classificationIsActiveAcrossServers(id)) return 0;
-      if (isDatabaseConfigured()) {
-        const protectedRows = await getDatabasePool().query(
-          `SELECT 1
-           WHERE EXISTS (SELECT 1 FROM banco.question_sources WHERE active AND document_id=$1)
-              OR EXISTS (SELECT 1 FROM avaliacoes.aplicacoes WHERE payload @> $2::jsonb)
-              OR EXISTS (SELECT 1 FROM avaliacoes.revisoes WHERE payload @> $2::jsonb)`,
-          [id, JSON.stringify({ questions: [{ illustrations: [{ documentId: id }] }] })],
-        );
-        if (protectedRows.rowCount) return 0;
-      }
-      await removeReviewResult(id);
-      await removeClassification(id);
-      await removeDocumentOrigin(id);
-      return 1;
-    });
+    if (await removeStoredExtraction(id)) removed += 1;
   }
   return removed;
 }
 
-export { cleanupExpiredDocuments };
+export { cleanupExpiredDocuments, isDocumentProtected, removeStoredExtraction };
