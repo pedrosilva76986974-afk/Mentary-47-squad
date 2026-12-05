@@ -13,13 +13,22 @@ Integrantes:
 
 Extrator de Questões e Módulo de Inteligência Avaliativa.
 
+**Atalhos:** [rodar tudo com Docker](#rodar-tudo-com-docker) · [documentação da API (Swagger)](#documentação-da-api-swagger) · [segurança dos dados](#segurança-dos-dados) · [desenvolvimento](#iniciar-para-desenvolvimento)
+
+| O quê | Endereço |
+| --- | --- |
+| Interface | `http://localhost:5173` (dev) ou `http://localhost:3000` (compilado/Docker) |
+| Documentação da API | `http://localhost:3000/docs` |
+| Especificação OpenAPI | `http://localhost:3000/openapi.json` |
+| Saúde da API | `http://localhost:3000/health` |
+
 ## Requisitos atuais
 
 - Node.js **22.13 ou superior** (ou Node.js 24 ou superior) e npm.
 - Conexão com a internet durante a instalação das dependências. No primeiro uso do OCR, o Tesseract.js também pode precisar baixar os dados do idioma português.
 - Windows, macOS ou Linux.
 
-O projeto inclui uma interface em React com TypeScript e Vite, um backend em Node.js com TypeScript e armazenamento de questões no PostgreSQL. O Docker Compose inicia o banco; a API continua sendo executada localmente durante o desenvolvimento.
+O projeto inclui uma interface em React com TypeScript e Vite, um backend em Node.js com TypeScript e armazenamento de questões no PostgreSQL. O Docker Compose inicia o banco; a API continua sendo executada localmente durante o desenvolvimento. Para subir a aplicação inteira em containers, veja [Rodar tudo com Docker](#rodar-tudo-com-docker).
 
 ## Iniciar o PostgreSQL com Docker
 
