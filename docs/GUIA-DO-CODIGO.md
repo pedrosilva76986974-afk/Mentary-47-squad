@@ -1,6 +1,6 @@
 # Guia do código do Mentary
 
-Referência técnica da implementação, revisada em 12/11/2026. Para instalar e executar, consulte o [README](../README.md); para requisitos e entregas, consulte a [auditoria das issues](AUDITORIA-ISSUES.md). A primeira entrega de avaliações, rascunhos duráveis e coordenação PostgreSQL está detalhada em [Avaliações e integração](AVALIACOES-E-INTEGRACAO.md). Login e autorização pertencem ao sistema principal, conforme decisão do responsável.
+Referência técnica da implementação, revisada em 05/12/2026. Para instalar e executar, consulte o [README](../README.md); para requisitos e entregas, consulte a [auditoria das issues](AUDITORIA-ISSUES.md). A primeira entrega de avaliações, rascunhos duráveis e coordenação PostgreSQL está detalhada em [Avaliações e integração](AVALIACOES-E-INTEGRACAO.md). A aplicação está configurada para uso local; a autenticação de sessão foi removida nesta branch.
 
 ## 1. Arquitetura e pontos de entrada
 
@@ -40,7 +40,7 @@ flowchart LR
 3. `document-validation.service.ts` confere extensão, MIME, assinatura, abertura, páginas e dimensões de imagens.
 4. `document-extraction.service.ts` avalia cada página: texto digital suficiente e legível usa PDF.js; página escaneada ou com camada quebrada usa renderização e OCR em português. PDFs mistos combinam métodos.
 5. `question-identification.service.ts` organiza o texto extraído, filtra os candidatos objetivos e associa o gabarito impresso pelas regras locais.
-6. `document-origin.service.ts` registra original, hash e manifesto. `review-results.service.ts` cria questões pendentes e referências visuais.
+6. `document-origin.service.ts` registra original, hash e manifesto. `document-images.service.ts` e `review-results.service.ts` mantêm referências e recortes visuais associados às questões para revisão e publicação.
 7. A resposta libera a revisão. Quando o Ollama está configurado, a fila de organização processa um bloco incompleto por vez, com até três segundos por questão. O navegador acompanha o progresso e inicia a classificação pedagógica depois dessa etapa.
 
 Cancelamento é cooperativo: há verificações entre etapas e páginas, interrupção da espera, cancelamento de renderização e encerramento do worker OCR ativo. Operações nativas já iniciadas podem precisar terminar. Origens criadas antes de detectar o cancelamento são desfeitas pelo controller quando aplicável.
@@ -142,7 +142,7 @@ stateDiagram-v2
   cancelled --> queued: nova tentativa
 ```
 
-Uma questão é enviada por chamada. O PostgreSQL ranqueia até seis habilidades do catálogo para o Ollama avaliar junto com os demais campos. O backend confirma que os índices escolhidos pertencem à lista e à disciplina sugerida ou já preenchida. Quando a habilidade abrange vários anos, o formulário apresenta a faixa oficial. Série explícita e campos preenchidos pelo revisor são preservados. Os resultados ficam na fila de classificação e o revisor confirma os campos ao salvar a questão.
+Uma questão é enviada por chamada. O PostgreSQL ranqueia até seis habilidades do catálogo oficial BNCC para o Ollama avaliar junto com os demais campos. O backend confirma que os índices escolhidos pertencem à lista e à disciplina sugerida ou já preenchida. Quando a habilidade abrange vários anos, o formulário apresenta a faixa oficial. Série explícita e campos preenchidos pelo revisor são preservados. Os resultados ficam na fila de classificação e o revisor confirma os campos ao salvar a questão. O catálogo importado está em `database/bncc-mec.json`; a IA sugere habilidades, mas não as grava sem revisão.
 
 O frontend preenche campos vazios e exige salvar. Mudanças relevantes sinalizam resultado desatualizado. Falha/cancelamento com sugestões mostra resultados parciais explicitamente.
 
@@ -195,7 +195,11 @@ Exemplo de atualização, sem aprovação automática:
 | 429 | Outro upload ocupa o limite da instância. |
 | 500 | Falha inesperada de processamento/armazenamento, com mensagem genérica. |
 
-Os erros tratados usam `{"error":"mensagem"}`. Ainda não há taxonomia de códigos de erro, OpenAPI gerado ou autenticação. Em particular, `GET /questions/:id` reutiliza a seleção: item ausente retorna erro de validação 400, não 404. Não presumir autorização a partir de um UUID conhecido; isolamento institucional está em #40.
+`src/backend/src/docs/openapi.ts` mantém a especificação OpenAPI 3.1; `docs.routes.ts` serve `/openapi.json` e a interface Swagger em `/docs`, com os arquivos da interface localmente. O teste `openapi.test.ts` protege essa disponibilidade. Os erros tratados usam `{"error":"mensagem"}`; ainda não há uma taxonomia uniforme de códigos de erro. Em particular, `GET /questions/:id` reutiliza a seleção: item ausente retorna erro de validação 400, não 404. A aplicação está em modo local, sem autenticação/autorização por usuário ou isolamento institucional; não deve ser exposta como serviço multiusuário sem implementar essas proteções.
+
+As rotas de avaliações também oferecem resultados, histórico de revisões e cadastro de escolas/turmas/alunos. `GET /recovery-plans`, `POST /recovery-plans` e `PATCH /recovery-plans/:id` listam, geram e revisam planos de recomposição. A geração usa lacunas dos resultados e Ollama; planos só passam a valer após aprovação do professor e são persistidos no PostgreSQL.
+
+Na análise RF20, `src/frontend/src/utils/question-quality.ts` calcula indicadores descritivos por questão a partir das respostas corrigidas: facilidade/dificuldade observada, distratores escolhidos, discriminação, gabarito possivelmente invertido e omissões. A seção “Qualidade das questões” aparece no painel de desempenho. São sinais para revisão, não um diagnóstico psicométrico; o mínimo de respostas é definido por `MIN_RESPONSES`.
 
 ## 10. Frontend
 
@@ -238,6 +242,10 @@ Use `.env.example` como base; não versionar `.env` nem credenciais reais.
 | `OLLAMA_MODEL` | Necessário para classificar; não é necessário para extrair/revisar. |
 | `OLLAMA_NUM_GPU` | Ajuste opcional de camadas na GPU; depende do hardware. |
 | `OLLAMA_TIMEOUT_MS` | Padrão 300000 ms por chamada. |
+
+### Execução com Docker
+
+O `docker-compose.yml` mantém o PostgreSQL para desenvolvimento e define o serviço opcional `app` para executar API e frontend compilado juntos (`docker compose --profile app up -d --build`). O `Dockerfile` constrói a aplicação. A porta publicada fica restrita a `127.0.0.1`; uploads e banco usam volumes. Ollama continua fora do container e é acessado pelo endereço configurado para Docker. Comandos e limitações estão no [README](../README.md).
 | `OLLAMA_TARGET_MS` | Meta medida, padrão 15000 ms; não é timeout nem SLA. |
 | `OLLAMA_KEEP_ALIVE` | Padrão `15m`. |
 
