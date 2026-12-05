@@ -10,6 +10,7 @@
     "start": "node --env-file=../../.env dist/server.js",
     "benchmark:classification": "node --env-file-if-exists=../../.env ./node_modules/tsx/dist/cli.mjs scripts/benchmark-classification.ts",
     "validate:classification": "node --env-file-if-exists=../../.env ./node_modules/tsx/dist/cli.mjs scripts/validate-classification.ts",
+    "seed:sample-data": "node --env-file-if-exists=../../.env ./node_modules/tsx/dist/cli.mjs scripts/seed-sample-data.ts",
     "lint": "biome lint .",
     "test:postgres": "node scripts/run-integration.mjs postgres",
     "test:ocr": "node scripts/run-integration.mjs ocr",

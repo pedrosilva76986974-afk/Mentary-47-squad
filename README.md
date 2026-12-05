@@ -306,6 +306,8 @@ O menu **AVALIAÇÕES** recebe aplicações em JSON e apresenta correção, indi
 
 Para explorar o dashboard, abra **AVALIAÇÕES → Ver demonstração**. Os exemplos são locais e não gravam dados no banco. A visão geral inclui gráficos, referência de atenção ajustável, detalhes por dimensão e download CSV. No modo de dados reais, selecione uma aplicação importada para abrir os mesmos indicadores.
 
+Para preencher o PostgreSQL com um conjunto sintético persistente, execute `npm run seed:sample-data` em `src/backend`. O comando cria ou atualiza três escolas, seis turmas, 20 estudantes por turma e 12 avaliações diagnósticas/de acompanhamento. Usa questões matemáticas já classificadas com habilidades BNCC e descritores oficiais do acervo; resultados variados exercitam indicadores de qualidade. O identificador externo fixo torna a carga idempotente. Os cadastros e nomes são fictícios; não representam estudantes reais.
+
 Na revisão, habilite **Guardar rascunhos neste navegador por até 7 dias** para oferecer recuperação após recarga. Questões alteradas em outra sessão geram conflito de versão; a versão antiga não é restaurada automaticamente.
 
 Com PostgreSQL, a fila da IA passa a persistir tarefas e retomar trabalho após queda do servidor. A migração 008 é aplicada na inicialização. Consulte o guia de integração para os limites do modo por arquivos e os requisitos de armazenamento dos documentos entre servidores.
