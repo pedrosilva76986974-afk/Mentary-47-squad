@@ -6,29 +6,18 @@ import { readApiResponse } from "../utils/api-response.js";
  */
 export const API_URL = (import.meta.env.VITE_API_URL ?? "").replace(/\/+$/, "");
 
-const apiPrefixes = ["/documents", "/questions", "/assessments", "/recovery-plans", "/schools", "/saeb", "/bncc", "/auth", "/health"];
+const apiPrefixes = ["/documents", "/questions", "/assessments", "/recovery-plans", "/schools", "/saeb", "/bncc", "/health"];
 
-/** Disparado quando a API recusa uma chamada por falta de login. */
-export const AUTH_EVENT = "mentary:auth-required";
-
-/**
- * Prefixes relative API calls with VITE_API_URL so every existing fetch honors the setting,
- * and avisa a tela de login quando a sessão expira.
- */
+/** Prefixes relative API calls with VITE_API_URL so every existing fetch honors the setting. */
 export function installApiBaseUrl(): void {
+  if (!API_URL) return;
   const original = window.fetch.bind(window);
-  window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-    const isApi = typeof input === "string" && apiPrefixes.some((prefix) => input.startsWith(prefix));
-    const response = await original(isApi && API_URL ? `${API_URL}${input}` : input, isApi && API_URL ? { credentials: "include", ...init } : init);
-    if (isApi && response.status === 401 && !(input as string).startsWith("/auth/")) window.dispatchEvent(new Event(AUTH_EVENT));
-    return response;
+  window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    if (typeof input === "string" && apiPrefixes.some((prefix) => input.startsWith(prefix))) {
+      return original(`${API_URL}${input}`, init);
+    }
+    return original(input, init);
   };
-}
-
-export async function logout(): Promise<void> {
-  await fetch("/auth/logout", { method: "POST" }).catch(() => undefined);
-  window.dispatchEvent(new Event(AUTH_EVENT));
-  window.location.reload();
 }
 
 export async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {

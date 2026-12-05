@@ -1,5 +1,4 @@
 import { Workspace } from "./components/Workspace.js";
-import { AuthGate } from "./components/AuthGate.js";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "../styles.css";
@@ -15,8 +14,6 @@ if (!rootElement) {
 
 createRoot(rootElement).render(
   <StrictMode>
-    <AuthGate>
-      <Workspace />
-    </AuthGate>
+    <Workspace />
   </StrictMode>,
 );

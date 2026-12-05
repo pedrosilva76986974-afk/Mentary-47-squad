@@ -20,3 +20,10 @@ test("oversized JSON receives 413 before reaching the database", async () => {
   assert.equal(response.status, 413);
   assert.match(response.body.error, /100 KB/);
 });
+
+test("security headers are sent and Express is not advertised", async () => {
+  const response = await request(app).get("/health");
+  assert.equal(response.headers["x-content-type-options"], "nosniff");
+  assert.equal(response.headers["x-frame-options"], "DENY");
+  assert.equal(response.headers["x-powered-by"], undefined);
+});

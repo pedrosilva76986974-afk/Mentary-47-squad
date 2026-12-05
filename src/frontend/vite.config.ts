@@ -10,7 +10,6 @@ export default defineConfig({
     // Só este computador abre o site de desenvolvimento.
     host: "127.0.0.1",
     proxy: {
-      "/auth": { target: "http://localhost:3000", changeOrigin: true },
       "/health": { target: "http://localhost:3000", changeOrigin: true },
       "/schools": { target: "http://localhost:3000", changeOrigin: true },
       "/bncc": { target: "http://localhost:3000", changeOrigin: true },

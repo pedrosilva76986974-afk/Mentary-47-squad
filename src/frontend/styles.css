@@ -1018,12 +1018,3 @@ button.registry__name { cursor: pointer; }
 @media (max-width: 700px) {
   .plan-activity__head, .plan-review { grid-template-columns: 1fr; }
 }
-
-/* Login */
-.login-screen { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: var(--bg); }
-.login-screen--overlay { position: fixed; inset: 0; z-index: 100; min-height: 0; background: rgba(15, 10, 45, 0.82); backdrop-filter: blur(4px); }
-.login-card { width: min(380px, 100%); display: grid; gap: 14px; padding: 28px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); box-shadow: var(--shadow-sm); }
-.login-card__logo { height: 30px; width: auto; justify-self: start; }
-.login-card h1 { margin: 4px 0 0; font-size: 20px; }
-.login-card p { margin: 0; color: var(--text-2); font-size: 13.5px; }
-.login-card .button { justify-content: center; }

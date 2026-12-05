@@ -2,7 +2,6 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Icon, type IconName } from "./Icon.js";
 import { Link } from "../lib/router.js";
 import { getJson } from "../lib/api.js";
-import { LogoutButton } from "./AuthGate.js";
 
 export type NavItem = { path: string; label: string; icon: IconName; badge?: string };
 export const navigation: Array<{ title: string; items: NavItem[] }> = [
@@ -113,7 +112,6 @@ export function Layout({ path, title, children }: { path: string; title: string;
           <p className="topbar__title">{title}</p>
           <div className="topbar__end">
             <ApiStatus />
-            <LogoutButton />
           </div>
         </header>
         <main id="conteudo" className="content" tabIndex={-1}>
