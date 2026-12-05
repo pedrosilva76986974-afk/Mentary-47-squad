@@ -11,15 +11,24 @@ import { documentsRouter } from "./routes/documents.routes.js";
 import { bnccRouter } from "./routes/bncc.routes.js";
 import { schoolsRouter } from "./routes/schools.routes.js";
 import { recoveryPlansRouter } from "./routes/recovery-plans.routes.js";
+import { login, logout, requireSession, securityHeaders, session } from "./services/auth.service.js";
 import { DocumentValidationError } from "./services/document-validation.service.js";
 import { DocumentProcessingError } from "./services/document-processing-error.js";
 
 const app = express();
 const frontendPath = resolve(dirname(fileURLToPath(import.meta.url)), "../public");
 
+app.disable("x-powered-by");
+app.use(securityHeaders);
+// Todas as rotas de dados exigem login quando MENTARY_ADMIN_PASSWORD está no .env.
+const dataRoutes = ["/documents", "/questions", "/assessments", "/bncc", "/saeb", "/schools", "/recovery-plans"];
+app.use(dataRoutes, requireSession);
 app.use("/assessments", express.json({ limit: "2mb" }), assessmentsRouter);
 app.use(express.json({ limit: "100kb" }));
 app.get("/health", (_req, res) => res.json({ status: "ok" }));
+app.post("/auth/login", login);
+app.post("/auth/logout", logout);
+app.get("/auth/session", session);
 app.use("/documents", documentsRouter);
 app.use("/questions", questionBankRouter);
 app.use("/bncc", bnccRouter);
@@ -28,7 +37,7 @@ app.use("/schools", schoolsRouter);
 app.use("/recovery-plans", recoveryPlansRouter);
 app.use(express.static(frontendPath));
 // SPA fallback: client-side routes (/banco, /revisao, ...) serve the frontend entry point.
-app.get(/^\/(?!documents|questions|assessments|schools|saeb|recovery-plans|health)[^.]*$/, (req, res, next) => {
+app.get(/^\/(?!documents|questions|assessments|schools|saeb|recovery-plans|auth|health)[^.]*$/, (req, res, next) => {
   if (!req.accepts("html")) return next();
   res.sendFile("index.html", { root: frontendPath }, (error) => error && next());
 });

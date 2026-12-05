@@ -27,7 +27,8 @@ async function startServer(): Promise<void> {
   const recalculated = await recalculateStoredAssessments();
   if (recalculated > 0) console.log(`${recalculated} resultado(s) de avaliação recalculado(s) com a regra atual.`);
   await new Promise<Server>((resolve, reject) => {
-    const server = app.listen(port);
+    // Só este computador acessa, a menos que MENTARY_HOST libere a rede (ex.: 0.0.0.0).
+    const server = app.listen(port, process.env.MENTARY_HOST?.trim() || "127.0.0.1");
     server.once("error", reject);
     server.once("listening", () => resolve(server));
   });

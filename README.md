@@ -38,6 +38,13 @@ A migração `003_extrator_schema_and_mentary_export.sql` mantém as tabelas de 
 
 Para parar somente o container, mantendo os dados, use `docker compose down`.
 
+## Segurança e acesso
+
+- **Login:** com `MENTARY_ADMIN_PASSWORD` no `.env`, todas as rotas de dados exigem login (só `/health` e `/auth/*` ficam abertas). A sessão fica num cookie `HttpOnly` e `SameSite=Strict`, assinado com `MENTARY_SESSION_SECRET`, e vale 12 horas. Depois de 5 senhas erradas o acesso fica bloqueado por 15 minutos.
+- **Credenciais:** ficam só no `.env` da raiz, que não vai para o Git. Para trocar a senha de entrada, edite `MENTARY_ADMIN_PASSWORD` e reinicie o backend. Trocar `MENTARY_SESSION_SECRET` derruba todas as sessões abertas.
+- **Rede:** a API (`MENTARY_HOST`), o Vite e o PostgreSQL escutam só em `127.0.0.1`. Para abrir na rede da escola, use HTTPS na frente da API antes de mudar `MENTARY_HOST`.
+- **Senha do banco:** `POSTGRES_PASSWORD` só vale na criação do volume. Para trocar num banco que já existe, rode `ALTER USER mentary PASSWORD ...` dentro do container e atualize `POSTGRES_PASSWORD` e `DATABASE_URL` no `.env`.
+
 ## Instalar as dependências
 
 Instale as dependências do backend e do frontend em terminais separados:
