@@ -25,7 +25,7 @@ test("grounding preserves applied Pitágoras and rejects unrelated skills for fo
   assert.equal(venn.topic, "Operações com conjuntos");
   const truthTable = groundPedagogicalSuggestion({ ...geometry, bnccSkills: ["EF89LP31"] }, "Complete a tabela verdade da implicação.", "Ensino Médio");
   assert.equal(truthTable.bnccSkills, undefined);
-  assert.equal(truthTable.grade, "Ensino Médio");
+  assert.equal(truthTable.grade, "");
   assert.equal(truthTable.discipline, "Matemática");
   const slope = groundPedagogicalSuggestion({ ...geometry, bnccSkills: ["EF08MA07"] }, "Ache o coeficiente angular no gráfico da função.");
   assert.equal(slope.bnccSkills, undefined);
@@ -76,7 +76,7 @@ test("post-extraction pedagogical classification lifecycle", async t => {
       await writeFile(file, JSON.stringify(old));
       globalThis.fetch = async () => response({ suggestions: [suggestion] });
       await request(app).post(url);
-      const job = await done(url); assert.equal(job.version, 9);
+      const job = await done(url); assert.equal(job.version, 10);
       assert.equal("bnccSkills" in job.suggestions[0], false);
     });
     await t.test("classifies one question at a time, retries timeout and resumes partial results", async () => {
@@ -154,7 +154,7 @@ test("post-extraction pedagogical classification lifecycle", async t => {
       const original = { ...parsed.questions[0]!, prompt: "Atividade de Matemática do 5º ano: qual fração equivale a 1/2?" };
       globalThis.fetch = async () => response({ suggestions: [{ ...suggestion, grade: "", descriptor: "Conceito fundamental" }] });
       const [result] = await classifyPedagogy([original]);
-      assert.equal(result!.grade, "5º ano");
+      assert.equal(result!.grade, "5º ano do Ensino Fundamental");
       assert.equal(result!.descriptor, "");
       assert.match(result!.warnings![0]!, /descritor de habilidade válido/);
       assert.equal(result!.discipline, "Matemática");
@@ -174,7 +174,7 @@ test("post-extraction pedagogical classification lifecycle", async t => {
       process.env.OLLAMA_TARGET_MS = "1"; process.env.OLLAMA_NUM_GPU = "16";
       try {
         const [result] = await classifyPedagogy([original]);
-        assert.equal(result!.grade, "1º ano"); assert.equal(result!.area, "Matemática");
+        assert.equal(result!.grade, "1º ano do Ensino Fundamental"); assert.equal(result!.area, "Matemática");
         assert.ok(result!.processingMs! >= 5); assert.equal(result!.targetMet, false);
         assert.equal(original.prompt.length, 7014);
       } finally {

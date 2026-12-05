@@ -20,6 +20,8 @@ import {
   updateReviewQuestion,
   type ReviewResult,
 } from "../services/review-results.service.js";
+import { enforceExtractionLimits } from "../services/extraction-limit.service.js";
+import { classifyWhenReady } from "../services/auto-classification.service.js";
 
 function routeParameter(value: string | string[] | undefined): string {
   return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
@@ -68,7 +70,12 @@ async function uploadAndExtract(req: Request, res: Response, next: NextFunction)
       throw error;
     }
     cancellation.signal.throwIfAborted();
+    await enforceExtractionLimits(origin.id).catch((e) =>
+      console.error("Falha ao aplicar o limite de extrações.", e),
+    );
     const structureProgress = startQuestionStructure(origin.id, review.questions, result.pageTexts, result.visualPages);
+    // Começa já: o que a organização ainda vai analisar fica para o fim da fila.
+    if (review.questions.length) classifyWhenReady(origin.id);
     res.status(200).json({
       status: review.status,
       message: review.message,

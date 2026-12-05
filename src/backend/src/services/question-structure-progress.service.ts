@@ -1,5 +1,6 @@
 import { applyPrintedAnswerKey, isPrintedAnswerKeyPage, startsPrintedAnswerKey } from "./answer-key.service.js";
 import { abortable } from "./cancellation.js";
+import { classifyWhenReady } from "./auto-classification.service.js";
 import { withDocumentLock } from "./document-lock.service.js";
 import type { VisualPageReference } from "./document-extraction.service.js";
 import { isPageQuestionStart, suggestPageStructure, type PageStructureCandidate } from "./ollama-page-structure.service.js";
@@ -73,6 +74,8 @@ function finish(job: StructureJob, status: "completed" | "cancelled" | "failed",
   job.originalRevisions.clear();
   job.visuals = [];
   job.expiresAt = Date.now() + cacheDurationMs;
+  // A classificação espera a organização; cancelada, o documento foi descartado.
+  if (status !== "cancelled") classifyWhenReady(job.documentId);
 }
 
 function outcomeForTask(task: Task, status: Outcome["status"], message: string): Outcome {
@@ -296,6 +299,17 @@ export function startQuestionStructure(
     setImmediate(() => void drain());
   }
   return snapshot(job);
+}
+
+/** Questões e páginas que a organização ainda pode alterar; null quando ela não está em andamento. */
+export function pendingStructureTargets(documentId: string): { questionIds: Set<string>; pages: Set<number> } | null {
+  const job = jobs.get(documentId);
+  if (!job || !["queued", "running"].includes(job.progress.status)) return null;
+  const pending = job.tasks.slice(job.progress.processed);
+  return {
+    questionIds: new Set(pending.flatMap(task => task.kind === "question" ? [task.questionId] : [])),
+    pages: new Set(pending.flatMap(task => task.kind === "page" ? [task.candidate.page] : [])),
+  };
 }
 
 export function getQuestionStructure(documentId: string): StructureProgress | null {

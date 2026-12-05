@@ -7,7 +7,7 @@ import { classifyPedagogy, classificationTargetMs, type PedagogicalSuggestion } 
 import { getReviewResult } from "./review-results.service.js";
 import { DocumentValidationError } from "./document-validation.service.js";
 import { isDatabaseConfigured } from "./database.service.js";
-import { CLASSIFICATION_VERSION, classificationSnapshotHash, groundPedagogicalSuggestion } from "./pedagogical-fields.service.js";
+import { CLASSIFICATION_VERSION, classificationSnapshotHash, groundPedagogicalSuggestion, sameQuestionInput, singleSchoolYear } from "./pedagogical-fields.service.js";
 import { getDurableClassification, startDurableClassification, cancelDurableClassification, durableClassificationIsActive, removeDurableClassification } from "./durable-classification.service.js";
 export type ClassificationJob = {
   nextIndex?: number;
@@ -19,6 +19,10 @@ export type ClassificationJob = {
   model: string;
   updatedAt: string;
   sourceHash: string;
+  /** Série informada pelo usuário para a prova inteira. */
+  examGrade?: string;
+  /** false enquanto a organização das questões ainda pode mudar o texto. */
+  structureSynced?: boolean;
   suggestions: Array<PedagogicalSuggestion & { questionId: string }>;
   error?: string;
   owner: string;
@@ -100,7 +104,7 @@ function groundClassificationJob(job: ClassificationJob): ClassificationJob {
   const questions = new Map(job.source.map(question => [question.id, question]));
   const suggestions = job.suggestions.map(suggestion => {
     const question = questions.get(suggestion.questionId);
-    return question ? groundPedagogicalSuggestion(suggestion, question.prompt, question.grade) : suggestion;
+    return question ? groundPedagogicalSuggestion(suggestion, question.prompt, singleSchoolYear(question.grade) || job.examGrade) : suggestion;
   });
   return { ...job, suggestions };
 }
@@ -121,14 +125,16 @@ async function getClassificationUnlocked(id: string): Promise<ClassificationJob 
     throw e;
   }
 }
-export async function startClassification(id: string): Promise<ClassificationJob | undefined> {
-  const job = await withDocumentLock(id, () => startClassificationUnlocked(id));
+export async function startClassification(id: string, examGrade?: string, force = false): Promise<ClassificationJob | undefined> {
+  if (examGrade && !singleSchoolYear(examGrade)) throw new DocumentValidationError("Informe uma única série.");
+  const grade = examGrade === undefined ? undefined : singleSchoolYear(examGrade);
+  const job = await withDocumentLock(id, () => startClassificationUnlocked(id, grade, force));
   return job && groundClassificationJob(job);
 }
 
-async function startClassificationUnlocked(id: string): Promise<ClassificationJob | undefined> {
+async function startClassificationUnlocked(id: string, requestedGrade?: string, force = false): Promise<ClassificationJob | undefined> {
   classificationFilePath(id);
-  if (isDatabaseConfigured()) return startDurableClassification(id);
+  if (isDatabaseConfigured()) return startDurableClassification(id, requestedGrade, force);
   const review = await getReviewResult(id);
   if (!review) return undefined;
   if (review.questions.length === 0)
@@ -138,7 +144,10 @@ async function startClassificationUnlocked(id: string): Promise<ClassificationJo
   const sourceHash = unchanged ? existing.sourceHash : hashSnapshot(questionSnapshot(review.questions));
   const running = runningJob(id);
   if (running) return structuredClone(running);
+  const examGrade = requestedGrade ?? existing?.examGrade ?? "";
+  const sameGrade = !force && examGrade === (existing?.examGrade ?? "");
   if (
+    sameGrade &&
     existing?.version === CLASSIFICATION_VERSION &&
     existing?.status === "completed" &&
     existing.sourceHash === sourceHash &&
@@ -162,8 +171,9 @@ async function startClassificationUnlocked(id: string): Promise<ClassificationJo
     model: process.env.OLLAMA_MODEL,
     updatedAt: new Date().toISOString(),
     sourceHash,
+    examGrade,
     suggestions:
-      existing?.version === CLASSIFICATION_VERSION &&
+      sameGrade && existing?.version === CLASSIFICATION_VERSION &&
       existing.sourceHash === sourceHash &&
       existing.model === process.env.OLLAMA_MODEL
         ? existing.suggestions
@@ -189,14 +199,15 @@ async function startClassificationUnlocked(id: string): Promise<ClassificationJo
         const questions = review.questions.slice(offset, offset + 1);
         cancellation.signal.throwIfAborted();
         // Save each question immediately so a slow item cannot discard prior results.
+        const graded = questions.map(q => ({ ...q, pedagogy: { ...q.pedagogy, grade: singleSchoolYear(q.pedagogy?.grade) || examGrade || undefined } }));
         const started = performance.now();
         let suggestions;
         try {
-          suggestions = await classifyPedagogy(questions, cancellation.signal);
+          suggestions = await classifyPedagogy(graded, cancellation.signal);
         } catch (error) {
           if (cancellation.signal.aborted || !(error instanceof Error) || error.name !== "TimeoutError")
             throw error;
-          suggestions = await classifyPedagogy(questions, cancellation.signal);
+          suggestions = await classifyPedagogy(graded, cancellation.signal);
         }
         cancellation.signal.throwIfAborted();
         const processingMs = Math.round(performance.now() - started);
@@ -282,6 +293,19 @@ export async function classificationIsStale(id: string, job: ClassificationJob):
     };
   });
   return hashSnapshot(normalized) !== hashSnapshot(job.source);
+}
+
+/** Questões cujo texto mudou depois de classificadas: só elas deixam de ter a sugestão aplicada. */
+export async function staleQuestionIds(id: string, job: ClassificationJob): Promise<string[]> {
+  const review = await getReviewResult(id);
+  if (!review || !job.source) return job.suggestions.map(suggestion => suggestion.questionId);
+  const before = new Map(job.source.map(question => [question.id, question]));
+  const current = new Map(questionSnapshot(review.questions).map(question => [question.id, question]));
+  return job.suggestions.flatMap(suggestion => {
+    const old = before.get(suggestion.questionId);
+    const now = current.get(suggestion.questionId);
+    return old && now && sameQuestionInput(old, now, suggestion) ? [] : [suggestion.questionId];
+  });
 }
 
 export async function cancelClassification(id: string): Promise<ClassificationJob | undefined> {

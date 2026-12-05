@@ -123,7 +123,7 @@ Configure no ambiente do backend:
 ```env
 OLLAMA_BASE_URL=http://127.0.0.1:11434
 OLLAMA_MODEL=qwen3.5:2b
-OLLAMA_NUM_GPU=16
+OLLAMA_NUM_GPU=99
 OLLAMA_TARGET_MS=15000
 OLLAMA_TIMEOUT_MS=300000
 OLLAMA_KEEP_ALIVE=15m
@@ -149,7 +149,7 @@ A meta é **até 15 segundos por questão**, da chamada local ao Ollama até o J
 
 O perfil usa contexto de 2048 tokens, saída reduzida de até 192 tokens por questão e descrições curtas. Trechos são limitados apenas na entrada da IA; o texto extraído original é preservado. A tela mostra o tempo medido e se ficou dentro da meta.
 
-O ajuste de 16 camadas na GPU foi medido neste Dell G15 para deixar memória livre. Em outro computador, compare com o modo automático removendo OLLAMA_NUM_GPU. É uma configuração de hardware, não uma garantia universal de velocidade. O modelo continua local; nenhuma chave de API é necessária.
+O valor 99 carrega todas as camadas na GPU. Numa RTX 3050 de 6 GB, o qwen3.5:2b inteiro na GPU classificou cerca de 3 vezes mais rápido que com 16 camadas (2,6 s contra 7,9 s por questão). Se faltar memória de vídeo, reduza o número. Em outro computador, compare com o modo automático removendo OLLAMA_NUM_GPU. É uma configuração de hardware, não uma garantia universal de velocidade. O modelo continua local; nenhuma chave de API é necessária.
 
 Para comparar modelos já instalados, execute em `src/backend`:
 

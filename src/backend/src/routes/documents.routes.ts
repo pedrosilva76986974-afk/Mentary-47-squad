@@ -5,6 +5,7 @@ import { excludeExtraction, restoreExtraction } from "../services/extraction-tra
 import { getStoredDocument } from "../services/document-origin.service.js";
 import { renderSourcePreview } from "../services/source-preview.service.js";
 import { getQuestionStructure } from "../services/question-structure-progress.service.js";
+import { enforceExtractionLimits } from "../services/extraction-limit.service.js";
 import { Router } from "express";
 import multer from "multer";
 import {
@@ -19,6 +20,7 @@ import {
   startClassification,
   getClassification,
   classificationIsStale,
+  staleQuestionIds,
   cancelClassification,
 } from "../services/pedagogical-classification.service.js";
 
@@ -53,6 +55,9 @@ router.delete("/:documentId", async (req, res, next) => {
       res.status(404).json({ error: "Extração não encontrada." });
       return;
     }
+    await enforceExtractionLimits(result.id).catch((e) =>
+      console.error("Falha ao aplicar o limite de extrações.", e),
+    );
     res.json(result);
   } catch (error) {
     next(error);
@@ -140,15 +145,10 @@ router.get("/:documentId/preview", async (req, res) => {
 });
 router.post("/:documentId/classification", async (req, res) => {
   const id = String(req.params.documentId);
-  const structure = getQuestionStructure(id);
-  if (structure?.status === "queued" || structure?.status === "running") {
-    res.status(409).json({
-      code: "STRUCTURE_IN_PROGRESS",
-      error: "A organização das questões está em andamento. Aguarde para iniciar a classificação pedagógica.",
-    });
-    return;
-  }
-  const job = await startClassification(id);
+  // A classificação roda junto com a organização: questões ainda em análise ficam para o fim.
+  const grade: unknown = req.body?.grade;
+  // force: pedido explícito de "Classificar novamente"; sem ele, reaproveita o resultado válido.
+  const job = await startClassification(id, typeof grade === "string" ? grade : undefined, req.body?.force === true);
   if (!job) {
     res.status(404).json({ error: "Revisão não encontrada." });
     return;
@@ -161,9 +161,11 @@ router.get("/:documentId/classification", async (req, res) => {
     res.status(404).json({ error: "Análise não encontrada." });
     return;
   }
+  const staleIds = await staleQuestionIds(String(req.params.documentId), job);
   res.json({
     ...job,
     stale: await classificationIsStale(String(req.params.documentId), job),
+    staleQuestionIds: staleIds,
   });
 });
 router.post("/:documentId/classification/cancel", async (req, res) => {

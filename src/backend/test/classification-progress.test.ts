@@ -5,7 +5,7 @@ import { CLASSIFICATION_VERSION, classificationProgress, shouldRestartClassifica
 
 test("previously stored fetch failures display recovery instructions", () => {
   const progress = classificationProgress({ status: "failed", error: "fetch failed", suggestions: [] }, 1);
-  assert.match(progress.message, /Abra o Ollama.*Classificar novamente/);
+  assert.match(progress.message, /Classificar novamente/);
   assert.doesNotMatch(progress.message, /fetch failed/);
 });
 
@@ -16,13 +16,13 @@ test("cancelled and failed classifications explicitly distinguish partial result
   }];
   for (const status of ["cancelled", "failed"] as const) {
     const progress = classificationProgress({ status, suggestions, error: "Tempo excedido." }, 3);
-    assert.match(progress.message, /1 de 3.*parciais preservados/);
+    assert.match(progress.message, /1 de 3 questões já classificadas foram mantidas/);
     assert.notEqual(progress.label, "Concluída");
   }
   const completed = classificationProgress({ status: "completed", suggestions }, 1);
   assert.equal(completed.label, "Concluída");
-  assert.doesNotMatch(completed.message, /parciais/);
-  assert.equal(classificationProgress({ status: "queued", suggestions: [] }, 3).label, "Na fila");
+  assert.doesNotMatch(completed.message, /mantidas/);
+  assert.equal(classificationProgress({ status: "queued", suggestions: [] }, 3).label, "Em andamento");
 });
 
 test("opening a review requests fresh classifications when a completed result is stale", () => {

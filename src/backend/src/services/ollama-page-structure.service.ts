@@ -192,7 +192,7 @@ export async function suggestPageStructure(
     body: JSON.stringify({
       model, stream: false, think: false,
       keep_alive: process.env.OLLAMA_KEEP_ALIVE ?? "15m",
-      options: { ...gpuOptions, temperature: 0, num_ctx: 2048, num_predict: 40 + Math.min(starts.length, 6) * 45 },
+      options: { ...gpuOptions, temperature: 0, num_ctx: 3072, num_predict: 40 + Math.min(starts.length, 6) * 45 },
       format: {
         type: "object", required: ["questions"], additionalProperties: false,
         properties: {

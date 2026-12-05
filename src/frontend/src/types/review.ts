@@ -16,6 +16,7 @@ export type Question = {
     bnccSkills?: string[];
     descriptor?: string;
     difficulty?: "easy" | "medium" | "hard" | "unknown";
+    saebLevel?: string;
   };
   missingComponents?: Array<"prompt" | "alternatives" | "answer">;
   pageStart: number | null;
@@ -102,9 +103,12 @@ export type Feedback = {
 };
 export type PedagogicalJob = {
   version?: number;
+  examGrade?: string;
   sourceHash?: string;
   status: "queued" | "running" | "completed" | "failed" | "cancelled";
   stale?: boolean;
+  /** Questões alteradas depois de classificadas; as demais sugestões continuam valendo. */
+  staleQuestionIds?: string[];
   error?: string;
   suggestions: Array<{
     questionId: string;
@@ -116,6 +120,7 @@ export type PedagogicalJob = {
     topic: string;
     descriptor: string;
     difficulty: "easy" | "medium" | "hard" | "unknown";
+    saebLevel?: string;
     processingMs?: number;
     targetMs?: number;
     targetMet?: boolean;

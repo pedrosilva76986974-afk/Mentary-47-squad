@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { PedagogicalSuggestion } from "./ollama.service.js";
 
-export const CLASSIFICATION_VERSION = 9;
+export const CLASSIFICATION_VERSION = 10;
 
 /** JSONB reorders object keys. Compare content, preserving array/alternative order. */
 export function classificationSnapshotHash(value: unknown): string {
@@ -11,6 +11,34 @@ export function classificationSnapshotHash(value: unknown): string {
     return item;
   };
   return createHash("sha256").update(JSON.stringify(canonical(value))).digest("hex");
+}
+
+type QuestionInput = { prompt?: string; alternatives?: unknown; grade?: string; discipline?: string };
+/** A classificação de uma questão continua valendo se o texto não mudou; série e disciplina
+ * só contam quando foram trocadas por algo diferente do que a própria IA sugeriu. */
+export function sameQuestionInput(before: QuestionInput, now: QuestionInput, suggestion?: { grade?: string; discipline?: string }): boolean {
+  if (before.prompt !== now.prompt || classificationSnapshotHash(before.alternatives ?? null) !== classificationSnapshotHash(now.alternatives ?? null)) return false;
+  const kept = (field: "grade" | "discipline") =>
+    (before[field] || "") === (now[field] || "") || (!before[field] && now[field] === suggestion?.[field]);
+  return kept("grade") && kept("discipline");
+}
+
+/** Uma série só, em formato único. Faixas ("6º ao 9º ano") e etapas sem série viram "". */
+export function singleSchoolYear(value?: string): string {
+  const text = (value ?? "").replace(/[º°ª]/g, " ").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+  const numbers = text.match(/\d+/g);
+  if (numbers?.length !== 1 || !/\b(?:ano|serie)\b/.test(text) || /superior|infantil/.test(text)) return "";
+  const year = Number(numbers[0]);
+  const high = /medio/.test(text) || (/\bserie\b/.test(text) && !/fundamental/.test(text) && year <= 3);
+  if (high) return year >= 1 && year <= 3 ? `${year}ª série do Ensino Médio` : "";
+  return year >= 1 && year <= 9 ? `${year}º ano do Ensino Fundamental` : "";
+}
+
+/** Série estimada de uma faixa da BNCC: o último ano, quando a habilidade deve estar consolidada. */
+export function lastSchoolYear(range?: string): string {
+  const year = range?.match(/\d+/g)?.at(-1);
+  if (!year) return "";
+  return singleSchoolYear(/médio/i.test(range!) ? `${year}ª série do Ensino Médio` : `${year}º ano do Ensino Fundamental`);
 }
 
 /** Only use explicit ordinal school years; never infer grade from difficulty. */
@@ -56,7 +84,7 @@ export function groundPedagogicalSuggestion<T extends PedagogicalSuggestion>(sug
   }
   return {
     ...suggestion,
-    grade,
+    grade: singleSchoolYear(knownGrade) || singleSchoolYear(grade),
     descriptor,
     ...uncovered,
     ...(unsupportedCode

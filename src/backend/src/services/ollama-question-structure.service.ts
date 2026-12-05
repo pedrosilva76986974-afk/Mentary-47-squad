@@ -107,7 +107,7 @@ export async function suggestQuestionStructure(
       stream: false,
       think: false,
       keep_alive: process.env.OLLAMA_KEEP_ALIVE ?? "15m",
-      options: { ...gpuOptions, temperature: 0, num_ctx: 2048, num_predict: 32 + candidates.length * 38 },
+      options: { ...gpuOptions, temperature: 0, num_ctx: 3072, num_predict: 32 + candidates.length * 38 },
       format: schema(candidates),
       messages: [
         {
