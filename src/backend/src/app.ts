@@ -1,5 +1,6 @@
 import { questionBankRouter } from "./routes/question-bank.routes.js";
 import express from "express";
+import { saebRouter } from "./routes/saeb.routes.js";
 import { ReviewConflictError } from "./services/review-conflict.js";
 import { AssessmentConflictError } from "./services/assessment.service.js";
 import { assessmentsRouter } from "./routes/assessments.routes.js";
@@ -7,22 +8,37 @@ import multer from "multer";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { documentsRouter } from "./routes/documents.routes.js";
+import { bnccRouter } from "./routes/bncc.routes.js";
+import { schoolsRouter } from "./routes/schools.routes.js";
+import { recoveryPlansRouter } from "./routes/recovery-plans.routes.js";
+import { docsRouter } from "./docs/docs.routes.js";
 import { DocumentValidationError } from "./services/document-validation.service.js";
 import { DocumentProcessingError } from "./services/document-processing-error.js";
 
 const app = express();
 const frontendPath = resolve(dirname(fileURLToPath(import.meta.url)), "../public");
 
+app.disable("x-powered-by");
+// Cabeçalhos básicos: o site não abre dentro de outro site e o navegador não adivinha tipos de arquivo.
+app.use((_req, res, next) => {
+  res.set({ "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin" });
+  next();
+});
 app.use("/assessments", express.json({ limit: "2mb" }), assessmentsRouter);
 app.use(express.json({ limit: "100kb" }));
 app.get("/health", (_req, res) => res.json({ status: "ok" }));
+app.use(docsRouter);
 app.use("/documents", documentsRouter);
 app.use("/questions", questionBankRouter);
+app.use("/bncc", bnccRouter);
+app.use("/saeb", saebRouter);
+app.use("/schools", schoolsRouter);
+app.use("/recovery-plans", recoveryPlansRouter);
 app.use(express.static(frontendPath));
 // SPA fallback: client-side routes (/banco, /revisao, ...) serve the frontend entry point.
-app.get(/^\/(?!documents|questions|assessments|health)[^.]*$/, (req, res, next) => {
+app.get(/^\/(?!documents|questions|assessments|schools|saeb|recovery-plans|docs|health)[^.]*$/, (req, res, next) => {
   if (!req.accepts("html")) return next();
-  res.sendFile(resolve(frontendPath, "index.html"), (error) => error && next());
+  res.sendFile("index.html", { root: frontendPath }, (error) => error && next());
 });
 app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   const bodyError = error as { type?: string } | null;

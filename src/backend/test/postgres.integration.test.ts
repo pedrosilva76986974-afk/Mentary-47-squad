@@ -2,7 +2,7 @@ import request from "supertest";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { getReviewResult } from "../src/services/review-results.service.js";
-import { startClassification, cancelClassification, getClassification } from "../src/services/pedagogical-classification.service.js";
+import { startClassification, cancelClassification, getClassification, classificationIsStale } from "../src/services/pedagogical-classification.service.js";
 import { assessmentFixture } from "./fixtures/assessment.js";
 import { app } from "../src/app.js";
 import { searchQuestionBank, selectBankQuestions, publishExistingApprovedQuestions } from "../src/services/question-bank.service.js";
@@ -16,6 +16,9 @@ import { cleanupExpiredDocuments } from "../src/services/document-retention.serv
 import { test } from "node:test";
 import { Client } from "pg";
 import { closeDatabase, getDatabasePool, initializeDatabase } from "../src/services/database.service.js";
+import { recalculateStoredAssessments } from "../src/services/assessment.service.js";
+import { classifyPedagogy } from "../src/services/ollama.service.js";
+import { findBnccCandidates } from "../src/services/bncc-classification.service.js";
 import { getReviewResultFromDatabase, importLegacyReviewResult, saveReviewResultToDatabase } from "../src/services/postgres-review.service.js";
 import type { ReviewResult } from "../src/services/review-results.service.js";
 
@@ -36,7 +39,59 @@ test("real PostgreSQL migrations, round trip, rollback and export", {
     process.env.DATABASE_URL = url.toString();
     await initializeDatabase();
     const pool = getDatabasePool();
-    assert.equal((await pool.query("SELECT * FROM schema_migrations")).rowCount, 8);
+    assert.equal((await pool.query("SELECT * FROM schema_migrations")).rowCount, 13);
+    await t.test("official BNCC catalog is seeded and searchable with or without accents", async () => {
+      const count = await pool.query("SELECT stage, count(*)::int AS total FROM extrator.bncc_skills GROUP BY stage ORDER BY stage");
+      assert.deepEqual(count.rows, [{ stage: "EF", total: 1304 }, { stage: "EM", total: 183 }]);
+      const lookup = await request(app).get("/bncc").query({ q: "ef01ma01" }).expect(200);
+      assert.equal(lookup.body.skills[0].code, "EF01MA01");
+      assert.equal(lookup.body.skills[0].component, "Matemática");
+      const accented = await request(app).get("/bncc").query({ q: "matemática" }).expect(200);
+      const plain = await request(app).get("/bncc").query({ q: "matematica" }).expect(200);
+      assert.equal(plain.body.skills.length, 20);
+      assert.deepEqual(plain.body, accented.body);
+      const exact = await request(app).get("/bncc").query({ codes: "ef09ma14,INEXISTENTE,EF01MA01,EF09MA14" }).expect(200);
+      assert.deepEqual(exact.body.skills.map((skill: { code: string }) => skill.code), ["EF09MA14", "EF01MA01"]);
+      assert.match(exact.body.skills[0].description, /teorema de Pitágoras/);
+    });
+    await t.test("Ollama selects official skills and grade in the regular catalog-backed classification call", async () => {
+      const prompt = "Em um triângulo retângulo com catetos de 5 e 12 cm, qual é o valor da hipotenusa?";
+      const candidates = await findBnccCandidates(prompt, "9º ano", "Matemática");
+      assert.ok(candidates.some(candidate => candidate.code === "EF09MA14"));
+      assert.ok(candidates.every(candidate => candidate.component === "Matemática" && candidate.years.includes("9º")));
+      assert.ok(candidates.every(candidate => candidate.code !== "EF09MA13"), "Computing a length does not require proving the theorem");
+      const basicAddition = await findBnccCandidates("Quanto é 2 + 2?", "", "");
+      assert.equal(basicAddition[0]?.code, "EF01MA06");
+      assert.deepEqual(await findBnccCandidates("Como funciona a arquitetura de um computador?", "", ""), []);
+      const originalFetch = globalThis.fetch;
+      const originalModel = process.env.OLLAMA_MODEL;
+      process.env.OLLAMA_MODEL = "modelo-de-teste";
+      let calls = 0;
+      try {
+        globalThis.fetch = async (_input, init) => {
+          calls++;
+          const body = JSON.parse(String(init?.body));
+          const [{ candidates }] = JSON.parse(body.messages[1].content);
+          const row = candidates.find((candidate: [number, string]) => candidate[1] === "EF09MA14");
+          assert.ok(row, "Catalog must offer the official application of the Pythagorean theorem");
+          const suggestion = { questionIndex: 0, discipline: "Matemática", grade: "2ª série", topic: "Teorema de Pitágoras", descriptor: "Calcular a hipotenusa", difficulty: "medium",
+            bncc: calls === 1 ? [row[0], 50] : [50], bnccSkills: ["EF99MA99"] };
+          return Response.json({ message: { content: JSON.stringify({ suggestions: [suggestion] }) } });
+        };
+        const question = { number: 1, text: prompt, prompt, pageStart: 1, pageEnd: 1, confidence: "high" as const };
+        const [matched] = await classifyPedagogy([question]);
+        assert.deepEqual(matched?.bnccSkills, ["EF09MA14"]);
+        assert.equal(matched?.grade, "9º ano do Ensino Fundamental");
+        const [unmatched] = await classifyPedagogy([question]);
+        assert.equal(unmatched?.bnccSkills, undefined);
+        assert.equal(unmatched?.grade, "");
+        assert.equal(calls, 2);
+      } finally {
+        globalThis.fetch = originalFetch;
+        if (originalModel === undefined) delete process.env.OLLAMA_MODEL;
+        else process.env.OLLAMA_MODEL = originalModel;
+      }
+    });
     // Reproduce installations whose migration 003 predates the missing-fields column.
     await pool.query("DROP VIEW extrator.approved_question_exports");
     await pool.query(`CREATE VIEW extrator.approved_question_exports AS
@@ -182,6 +237,9 @@ test("real PostgreSQL migrations, round trip, rollback and export", {
         assert.equal(resumed.stdout.split("model-request").length - 1, 1);
         const completed = (await getClassification(concurrentId))!;
         assert.equal(completed.status, "completed"); assert.equal(completed.attempts, 2);
+        assert.equal(await classificationIsStale(concurrentId, completed), false, "JSONB property order must not mark a fresh classification as stale");
+        assert.equal((await request(app).get(`/documents/${concurrentId}/classification`).expect(200)).body.stale, false);
+        assert.equal((await startClassification(concurrentId))!.status, "completed", "Fresh completed jobs must be cached after a database round trip");
         assert.equal(completed.suggestions[0]!.topic, "Confirmado antes da queda");
         assert.equal(completed.suggestions.length, 2);
         // Force a new input, then cancel from this process while the model runs in another.
@@ -199,18 +257,100 @@ test("real PostgreSQL migrations, round trip, rollback and export", {
     await t.test("assessment HTTP import is durable, idempotent, filtered and rejects conflicting imports", async () => {
       const imported = await request(app).post("/assessments").send(assessmentFixture).expect(201);
       const assessmentId = imported.body.id;
-      assert.equal(imported.body.results.summary.percentage, 33.33);
+      assert.equal(imported.body.results.summary.percentage, 50);
       const duplicateAssessment = await request(app).post("/assessments").send(assessmentFixture).expect(200);
       assert.equal(duplicateAssessment.body.id, assessmentId);
       await request(app).post("/assessments").send({ ...assessmentFixture, title: "Dados diferentes" }).expect(409);
       const storedAssessment = await request(app).get(`/assessments/${assessmentId}`).expect(200);
       assert.equal(storedAssessment.body.results.students.length, 3);
+      // Resultados gravados com a regra antiga são recalculados na inicialização.
+      await getDatabasePool().query("UPDATE avaliacoes.aplicacoes SET results=results - 'version' || '{\"absentStudents\":0}' WHERE id=$1", [assessmentId]);
+      assert.equal(await recalculateStoredAssessments(), 1);
+      const recalculated = await request(app).get(`/assessments/${assessmentId}`).expect(200);
+      assert.equal(recalculated.body.results.absentStudents, 1);
+      assert.equal(recalculated.body.results.version, 2);
+      assert.equal(storedAssessment.body.questions[0].id, assessmentFixture.questions[0]!.id);
+      assert.deepEqual(storedAssessment.body.questions[0].bnccSkills, assessmentFixture.questions[0]!.bnccSkills);
+      assert.equal("students" in storedAssessment.body, false, "Dashboard must not expose the raw student answer payload");
       assert.equal((await request(app).get("/assessments").query({ classId: assessmentFixture.classId, from: "2026-11-01", to: "2026-11-30" }).expect(200)).body.total, 1);
       assert.equal((await request(app).get("/assessments").query({ schoolId: "outra-escola" }).expect(200)).body.total, 0);
       await request(app).get("/assessments").query({ from: "2026-02-30" }).expect(400);
       await request(app).get("/assessments").query({ page: 0 }).expect(400);
       const invalidAssessment = structuredClone(assessmentFixture); invalidAssessment.questions[0]!.answerKey = "Z";
       await request(app).post("/assessments").send(invalidAssessment).expect(400);
+    });
+    await t.test("assessment edits preserve snapshots and settings reject stale writes", async () => {
+      const first=await request(app).post("/assessments").send({...assessmentFixture,externalId:"editable-fixture"}).expect(201);
+      const id=first.body.id;
+      const initial=await request(app).get(`/assessments/${id}/edit`).expect(200);
+      assert.equal(initial.body.revision,1);
+      const changed=structuredClone(initial.body.payload);changed.questions[1].answerKey="B";
+      const update={payload:changed,expectedRevision:1,reason:"Correção do gabarito"};
+      const attempts=await Promise.all([request(app).put(`/assessments/${id}`).send(update),request(app).put(`/assessments/${id}`).send(update)]);
+      assert.deepEqual(attempts.map(response=>response.status).sort(),[200,409]);
+      const versions=await request(app).get(`/assessments/${id}/revisions`).expect(200);
+      assert.deepEqual(versions.body.revisions.map((row:{revision:number})=>row.revision),[2,1]);
+      assert.equal(versions.body.revisions[0].reason,"Correção do gabarito");
+      assert.notDeepEqual(versions.body.revisions[0].summary,versions.body.revisions[1].summary);
+      assert.deepEqual((await pool.query("SELECT payload FROM avaliacoes.revisoes WHERE application_id=$1 AND revision=1",[id])).rows[0].payload,initial.body.payload);
+      await request(app).put(`/assessments/${id}`).send({...update,expectedRevision:2,reason:""}).expect(400);
+      await request(app).put(`/assessments/${id}`).send({...update,expectedRevision:2,payload:{...changed,externalId:"changed"}}).expect(400);
+      const history=await request(app).get(`/assessments/${id}/history`).expect(200);
+      assert.equal(history.body.applications.filter((row:{id:string})=>row.id===id).length,1);
+      assert.equal(new Set(history.body.applications.map((row:{questionSet:string})=>row.questionSet)).size,2);
+      const configUrl="/assessments/settings/escola-configuravel";
+      const defaults=await request(app).get(configUrl).expect(200);assert.equal(defaults.body.revision,0);
+      const config={...defaults.body.config,minimumResponses:3};
+      const settings=await Promise.all([request(app).put(configUrl).send({config,expectedRevision:0}),request(app).put(configUrl).send({config,expectedRevision:0})]);
+      assert.deepEqual(settings.map(response=>response.status).sort(),[200,409]);
+      assert.equal((await request(app).get(configUrl).expect(200)).body.config.minimumResponses,3);
+      await request(app).put(configUrl).send({config:{...config,minimumResponses:0},expectedRevision:1}).expect(400);
+      assert.equal((await request(app).get("/assessments/settings/outra-escola").expect(200)).body.revision,0);
+      await assert.rejects(pool.query(await readFile("../../database/migrations/009_assessment_editing_and_settings.down.sql","utf8")));
+    });
+    const assessmentDocumentId = randomUUID();
+    await t.test("saved assessment keeps its illustrated crop when reopened", async () => {
+      const payload = structuredClone(assessmentFixture);
+      payload.externalId = "illustrated-fixture";
+      const illustrations = [{ documentId: assessmentDocumentId, page: 1, region: { x: .1, y: .2, width: .3, height: .4 } }];
+      payload.questions[0]!.illustrations = illustrations;
+      const { body } = await request(app).post("/assessments").send(payload).expect(201);
+      const { body: editable } = await request(app).get(`/assessments/${body.id}/edit`).expect(200);
+      assert.deepEqual(editable.payload.questions[0].illustrations, illustrations);
+      assert.equal(editable.payload.questions[1].illustrations, undefined);
+    });
+    await t.test("extraction trash preserves bank publications, cancels jobs and restores safely",async()=>{
+      const id=standaloneId;
+      const before=(await request(app).get(`/documents/${id}/review`).expect(200)).body;
+      const history=await request(app).get("/documents").query({q:id}).expect(200);
+      assert.equal(history.body.total,1);assert.equal(history.body.extractions[0].questionCount,1);
+      assert.equal("sourceText" in history.body.extractions[0],false);
+      assert.equal((await request(app).get("/documents").query({q:"%"}).expect(200)).body.total,0,"Search wildcards must be literal");
+      const historyFirst=(await request(app).get("/documents").query({pageSize:"1"}).expect(200)).body;
+      const historySecond=(await request(app).get("/documents").query({pageSize:"1",page:"2"}).expect(200)).body;
+      assert.notEqual(historyFirst.extractions[0].id,historySecond.extractions[0].id);
+      const expectedRevisions=before.questions.map(({id,revision}:{id:string;revision:string})=>({id,revision}));
+      const count=(await searchQuestionBank({})).total;
+      const bankOrigin = async () => (await searchQuestionBank({})).questions
+        .flatMap(question => question.sources).find(source => source.documentId === id);
+      assert.equal((await bankOrigin())?.reviewState, "active");
+      await request(app).delete(`/documents/${id}`).send({expectedRevisions:expectedRevisions.map((item:{id:string;revision:string})=>({...item,revision:"stale"}))}).expect(409);
+      await pool.query("INSERT INTO extrator.classification_jobs(document_id,job,state) VALUES($1,$2,'queued') ON CONFLICT(document_id) DO UPDATE SET job=EXCLUDED.job,state='queued'",[id,JSON.stringify({documentId:id,status:"queued",suggestions:[]})]);
+      await request(app).delete(`/documents/${id}`).send({expectedRevisions}).expect(200);
+      await request(app).get(`/documents/${id}/review`).expect(404);
+      assert.equal((await request(app).get("/documents").query({q:id}).expect(200)).body.total,0);
+      const trash=await request(app).get("/documents").query({q:id,state:"deleted"}).expect(200);
+      assert.equal(trash.body.total,1);assert.ok(trash.body.extractions[0].deletedAt);
+      await request(app).patch(`/documents/${id}/review/questions/${id}-q1`).send({reviewedBy:"Should not change"}).expect(404);
+      assert.equal((await searchQuestionBank({})).total,count);
+      assert.equal((await bankOrigin())?.reviewState, "deleted");
+      assert.equal((await pool.query("SELECT state FROM extrator.classification_jobs WHERE document_id=$1",[id])).rows[0].state,"cancelled");
+      await assert.rejects(pool.query(await readFile("../../database/migrations/010_extraction_trash.down.sql","utf8")));
+      await request(app).post(`/documents/${id}/restore`).expect(200);
+      const restored=(await request(app).get(`/documents/${id}/review`).expect(200)).body;
+      assert.deepEqual(restored.questions,before.questions);
+      assert.equal((await bankOrigin())?.reviewState, "active");
+      assert.equal((await request(app).get("/questions").expect(200)).headers["cache-control"],"no-store");
     });
     await deleteReviewResultFromDatabase(concurrentId);
     const firstPage=await searchQuestionBank({pageSize:"1"}),secondPage=await searchQuestionBank({pageSize:"1",page:"2"});
@@ -220,10 +360,16 @@ test("real PostgreSQL migrations, round trip, rollback and export", {
     process.env.MENTARY_UPLOAD_REGISTRY=join(directory,"manifest.json");process.env.MENTARY_DOCUMENT_DIRECTORY=join(directory,"documents");
     try {
       const old="2000-01-01T00:00:00.000Z";await mkdir(process.env.MENTARY_DOCUMENT_DIRECTORY,{recursive:true});
-      await writeFile(process.env.MENTARY_UPLOAD_REGISTRY,JSON.stringify([{...standalone.origin,uploadedAt:old},{...duplicate.origin,uploadedAt:old}]));
+      await writeFile(process.env.MENTARY_UPLOAD_REGISTRY,JSON.stringify([
+        {...standalone.origin,uploadedAt:old},{...duplicate.origin,uploadedAt:old},
+        {...standalone.origin,id:assessmentDocumentId,uploadedAt:old},
+      ]));
       await writeFile(join(process.env.MENTARY_DOCUMENT_DIRECTORY,standaloneId+".pdf"),"fixture");await writeFile(join(process.env.MENTARY_DOCUMENT_DIRECTORY,duplicateId+".pdf"),"fixture");
+      const assessmentOriginal = join(process.env.MENTARY_DOCUMENT_DIRECTORY, assessmentDocumentId+".pdf");
+      await writeFile(assessmentOriginal, "assessment original");
       assert.equal(await cleanupExpiredDocuments(),1);assert.ok(await getReviewResultFromDatabase(standaloneId));assert.equal(await getReviewResultFromDatabase(duplicateId),undefined);
-      assert.equal(JSON.parse(await readFile(process.env.MENTARY_UPLOAD_REGISTRY,"utf8")).length,1);
+      assert.equal(await readFile(assessmentOriginal,"utf8"), "assessment original");
+      assert.equal(JSON.parse(await readFile(process.env.MENTARY_UPLOAD_REGISTRY,"utf8")).length,2);
     } finally {
       if(previousRegistry===undefined)delete process.env.MENTARY_UPLOAD_REGISTRY;else process.env.MENTARY_UPLOAD_REGISTRY=previousRegistry;
       if(previousDocs===undefined)delete process.env.MENTARY_DOCUMENT_DIRECTORY;else process.env.MENTARY_DOCUMENT_DIRECTORY=previousDocs;

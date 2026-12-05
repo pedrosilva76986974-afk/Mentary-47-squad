@@ -1,12 +1,22 @@
-import { classificationProgress } from "../utils/classification-progress.js";
+import { ExtractedImages } from "../components/ExtractedImages.js";
+import { DeleteExtractionDialog } from "../components/DeleteExtractionDialog.js";
+import { ReviewChecklist, ReviewConflict } from "../components/ReviewAssistance.js";
+import type { BnccSkillEditorHandle } from "../components/BnccSkills.js";
+import { useQuestionStructure } from "../hooks/useQuestionStructure.js";
+import { notifyQuestionBankChanged } from "../utils/bank-updates.js";
+import { rebaseDraftAfterStructure } from "../utils/review-draft.js";
+import { releaseSuggestions, SCHOOL_YEARS } from "../utils/school-years.js";
+import { classificationProgress, CLASSIFICATION_VERSION, shouldRestartClassification } from "../utils/classification-progress.js";
 import type { Question, ReviewUpdate, UploadResult, Feedback, PedagogicalJob } from "../types/review.js";
 import { clearSavedDraft, createQuestionDraft, draftStorageKey, serializeReviewDraft, parseReviewDraft, recoverableDrafts, type SavedReviewDraft } from "../utils/review-draft.js";
 import { PedagogyFields } from "../components/PedagogyFields.js";
 import { PageHeader } from "../components/ui.js";
 import { Icon } from "../components/Icon.js";
-import { Link } from "../lib/router.js";
-import { methodLabel, recordDocument, useDocumentHistory } from "../lib/document-history.js";
+import { Link, navigate } from "../lib/router.js";
+import { recordDocument, useDocumentHistory } from "../lib/document-history.js";
 import { VisualSourceEditor } from "../components/VisualSourceEditor.js";
+import { QuestionIllustrations } from "../components/QuestionIllustrations.js";
+import { questionIllustrations } from "../utils/question-illustrations.js";
 import { SourceViewer } from "../components/SourceViewer.js";
 import { fillEmptyPedagogy } from "../utils/pedagogy-filling.js";
 import { QuestionContentEditor } from "../components/QuestionContentEditor.js";
@@ -50,26 +60,6 @@ function errorMessage(error: unknown): string {
     return "Falha de conexão. Verifique se o servidor está ativo e tente novamente.";
   }
   return error instanceof Error ? error.message : "Falha no envio. Tente novamente.";
-}
-
-function extractionMethodLabel(method: UploadResult["method"]): string {
-  if (method === "pdf-text") return "texto do PDF";
-  if (method === "hybrid") return "texto do PDF + OCR";
-  return "OCR";
-}
-
-function durationLabel(durationMs: number): string {
-  if (durationMs < 1000) return `${durationMs} ms`;
-  const seconds = Math.round(durationMs / 1000);
-  return seconds >= 60 ? `${Math.floor(seconds / 60)} min ${seconds % 60} s` : `${seconds} s`;
-}
-
-function identifierLabel(method: NonNullable<UploadResult["identification"]>["method"]): string {
-  if (method === "ollama")
-    return "Ollama classificou o tipo; texto e separação vieram do processamento local";
-  if (method === "ollama+rules")
-    return "Ollama classificou parte das questões; regras locais mantiveram as demais";
-  return "Identificador local por regras (Ollama não foi usado)";
 }
 
 type AppProps = {
@@ -128,13 +118,81 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
     } catch { setDraftWarning("Não foi possível guardar o rascunho neste navegador. Salve a revisão no servidor."); }
   }, [questionDrafts, keepDrafts, savedDraft, result?.origin.id]);
   const [savingQuestion, setSavingQuestion] = useState<string | null>(null);
+  const [conflict, setConflict] = useState<Question | null>(null);
+  useEffect(() => setConflict(null), [result?.origin.id]);
+  const [showImages, setShowImages] = useState(false);
+  useEffect(() => setShowImages(false), [result?.origin.id]);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deletionError, setDeletionError] = useState("");
+  const [removedExtraction, setRemovedExtraction] = useState<{ id: string; fileName: string } | null>(null);
+  const bnccEditor = useRef<BnccSkillEditorHandle>(null);
+  const { structure } = useQuestionStructure(result?.origin.id, result?.structureProgress);
+  useEffect(() => {
+    if (!result || !structure?.changes.length || savingQuestion || deleting) return;
+    const changes = new Map(structure.changes.map(change => [change.question.id, change]));
+    const originals = result.questions.filter(question => (
+      question.id !== conflict?.id && question.revision &&
+      changes.get(question.id)?.beforeRevision === question.revision
+    ));
+    const existingIds = new Set(result.questions.map(question => question.id));
+    const recovered = structure.changes.filter(change => !change.beforeRevision && !existingIds.has(change.question.id));
+    if (!originals.length && !recovered.length) return;
+    const updates = new Map(originals.map(question => [question.id, changes.get(question.id)!.question]));
+    const rebaseDrafts = (drafts: Record<string, ReviewUpdate>) => {
+      let next = drafts;
+      for (const question of originals) {
+        const draft = drafts[question.id];
+        if (!draft) continue;
+        const rebased = rebaseDraftAfterStructure(draft, question, updates.get(question.id)!);
+        if (rebased !== draft) next = { ...next, [question.id]: rebased };
+      }
+      return next;
+    };
+    setQuestionDrafts(rebaseDrafts);
+    setSavedDraft(current => {
+      if (!current || current.documentId !== result.origin.id) return current;
+      const drafts = rebaseDrafts(current.drafts);
+      return drafts === current.drafts ? current : { ...current, drafts };
+    });
+    setResult(current => {
+      if (!current || current.origin.id !== result.origin.id) return current;
+      const questions = current.questions.map(question => (
+        question.revision === changes.get(question.id)?.beforeRevision
+          ? updates.get(question.id) ?? question
+          : question
+      ));
+      const knownIds = new Set(questions.map(question => question.id));
+      for (const { question } of recovered) {
+        if (knownIds.has(question.id)) continue;
+        knownIds.add(question.id);
+        questions.push(question);
+      }
+      if (questions.length > current.questions.length) {
+        const unknown = Number.MAX_SAFE_INTEGER;
+        questions.sort((a, b) =>
+          ((a.pageStart ?? unknown) - (b.pageStart ?? unknown)) || ((a.number ?? unknown) - (b.number ?? unknown)),
+        );
+        return { ...current, status: "pending_review", questionCount: questions.length, questions };
+      }
+      return questions.some((question, i) => question !== current.questions[i]) ? { ...current, questions } : current;
+    });
+  }, [result, structure, savingQuestion, deleting, conflict?.id]);
+
   const [classification, setClassification] = useState<PedagogicalJob | null>(null);
   const [analysisAttempt, setAnalysisAttempt] = useState(0);
+  // undefined mantém a série já usada no servidor.
+  const [examGrade, setExamGrade] = useState<string>();
+  useEffect(() => setExamGrade(undefined), [result?.origin.id]);
   const appliedClassifications = useRef(new Set<string>());
   useEffect(() => {
-    if (!result || !classification || classification.stale || classification.version !== 6) return;
+    if (!result || !classification || classification.version !== CLASSIFICATION_VERSION) return;
+    // Sem a lista por questão (API antiga), uma alteração invalida a análise inteira.
+    if (classification.stale && !classification.staleQuestionIds) return;
+    const outdated = new Set(classification.staleQuestionIds ?? []);
     const pending = classification.suggestions.filter(
       (s) =>
+        !outdated.has(s.questionId) &&
         !appliedClassifications.current.has(
           `${result.origin.id}:${classification.sourceHash}:${s.questionId}`,
         ),
@@ -172,31 +230,56 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     const url = `/documents/${encodeURIComponent(id)}/classification`;
+    // Só o primeiro POST de um clique em "Classificar novamente" força uma nova análise.
+    let force = analysisAttempt > 0;
+    let active = false;
+    let failures = 0;
     const poll = async (start = false): Promise<void> => {
       try {
+        const forced = start && force;
+        if (forced) force = false;
         const response = await fetch(url, {
           method: start ? "POST" : "GET",
           signal: controller.signal,
+          ...(forced
+            ? { headers: { "content-type": "application/json" }, body: JSON.stringify({ force: true, grade: examGrade }) }
+            : {}),
         });
         if (!start && response.status === 404) {
           await poll(true);
           return;
         }
+        // A organização das questões ainda usa o Ollama: espera ela terminar e tenta de novo.
+        if (start && response.status === 409) {
+          if (forced) force = true;
+          if (controller.signal.aborted) return;
+          setClassification((current) => ({ ...current, status: "queued", suggestions: current?.suggestions ?? [] }));
+          timer = setTimeout(() => void poll(true), 3000);
+          return;
+        }
         const payload = await readApiResponse<PedagogicalJob>(response);
-        if (!start && ["completed", "failed"].includes(payload.status) && payload.version !== 6) {
+        if (!start && shouldRestartClassification(payload)) {
           await poll(true);
           return;
         }
         if (controller.signal.aborted) return;
         setClassification(payload);
-        if (["queued", "running"].includes(payload.status)) timer = setTimeout(() => void poll(), 2000);
+        failures = 0;
+        active = ["queued", "running"].includes(payload.status);
+        if (active) timer = setTimeout(() => void poll(), 2000);
       } catch (e) {
-        if (!controller.signal.aborted)
-          setClassification({
-            status: "failed",
-            suggestions: [],
-            error: errorMessage(e),
-          });
+        if (controller.signal.aborted) return;
+        // A análise continua no servidor; uma falha passageira (API reiniciando) não a interrompe.
+        if (active && ++failures <= 30) {
+          timer = setTimeout(() => void poll(), 3000);
+          return;
+        }
+        setClassification((current) => ({
+          ...current,
+          status: "failed",
+          suggestions: current?.suggestions ?? [],
+          error: errorMessage(e),
+        }));
       }
     };
     void poll(analysisAttempt > 0);
@@ -313,8 +396,11 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
   }
 
   async function saveQuestion(question: Question, status?: Question["status"]): Promise<void> {
-    if (!result || savingQuestion) return;
-    const draft = questionDraft(question);
+    if (!result || savingQuestion || deleting || busy) return;
+    const pendingSkills = bnccEditor.current?.commitPendingCodes();
+    if (pendingSkills === null) return;
+    const base = questionDraft(question);
+    const draft = pendingSkills ? { ...base, pedagogy: { ...base.pedagogy, bnccSkills: pendingSkills } } : base;
     setSavingQuestion(question.id);
     try {
       const response = await fetch(`${result.reviewUrl}/questions/${encodeURIComponent(question.id)}`, {
@@ -325,11 +411,17 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
           ...(status ? { status } : {}),
         }),
       });
+      if (response.status === 409) {
+        const current = await fetch(result.reviewUrl).then((res) => readApiResponse<UploadResult>(res));
+        const remote = current.questions.find((item) => item.id === question.id);
+        if (remote) setConflict(remote);
+      }
       const payload = await readApiResponse<{
         questions?: Question[];
         publishedQuestionIds?: string[];
       }>(response);
 
+      notifyQuestionBankChanged();
       const classified = classification?.suggestions.find((s) => s.questionId === question.id);
       if (
         draft.prompt !== (question.prompt ?? question.text) ||
@@ -375,6 +467,56 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
     }
   }
 
+  async function deleteExtraction() {
+    if (!result?.origin.id || deleting || savingQuestion || busy) return;
+    const { id, fileName } = result.origin;
+    setDeleting(true);
+    setDeletionError("");
+    try {
+      const response = await fetch(`/documents/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ expectedRevisions: result.questions.map(({ id, revision }) => ({ id, revision })) }),
+      });
+      await readApiResponse(response);
+      setRemovedExtraction({ id, fileName });
+      setConfirmDelete(false);
+      setResult(null);
+      setQuestionDrafts({});
+      setSelectedFile(null);
+      setClassification(null);
+      navigate("/extrator", { replace: true });
+      notifyQuestionBankChanged();
+      try { localStorage.removeItem(draftStorageKey(id)); } catch {}
+      setFeedback(null);
+    } catch (error) {
+      setDeletionError(errorMessage(error));
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  async function undoDeletion() {
+    if (!removedExtraction || deleting || busy) return;
+    setDeleting(true);
+    setFeedback(null);
+    const documentUrl = `/documents/${encodeURIComponent(removedExtraction.id)}`;
+    const reviewUrl = `${documentUrl}/review`;
+    try {
+      await fetch(`${documentUrl}/restore`, { method: "POST" }).then(readApiResponse);
+      const response = await fetch(reviewUrl);
+      const payload = await readApiResponse<UploadResult & { sourceText?: string }>(response);
+      setResult({ ...payload, text: payload.sourceText ?? payload.text, questionCount: payload.questions.length, reviewUrl });
+      setRemovedExtraction(null);
+      navigate(`/revisao?review=${encodeURIComponent(payload.origin.id ?? "")}`);
+      setFeedback({ kind: "success", message: "Extração restaurada." });
+      notifyQuestionBankChanged();
+    } catch (error) {
+      setFeedback({ kind: "error", message: errorMessage(error) });
+    } finally {
+      setDeleting(false);
+    }
+  }
   const progress = classificationProgress(classification, result?.questions.length ?? 0);
 
   return (
@@ -383,9 +525,16 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
         <PageHeader
           eyebrow="Gestão pedagógica"
           title="Extrator de questões"
-          description="Importe provas, listas e atividades. O texto é extraído do PDF ou por OCR em português, as questões são separadas e seguem para revisão humana antes de entrar no banco."
+          description="Importe provas, listas e atividades. As questões são separadas e seguem para revisão antes de entrar no banco."
         />
       )}
+      {!result && removedExtraction && (
+        <section className="extraction-undo upload-notice">
+          <div role="status"><strong>Extração excluída</strong><p>{removedExtraction.fileName} · As questões publicadas continuam no banco.</p></div>
+          <button type="button" disabled={deleting || busy} onClick={() => void undoDeletion()}>{deleting ? "Restaurando…" : "Desfazer exclusão"}</button>
+        </section>
+      )}
+      {result && confirmDelete && <DeleteExtractionDialog fileName={result.origin.fileName} busy={deleting} error={deletionError} onCancel={() => setConfirmDelete(false)} onConfirm={() => void deleteExtraction()} />}
       {mode === "review" && !result && (
         <div className="review-empty">
           {loadingReview ? (
@@ -510,7 +659,7 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
             </details>
           )}
           <p className="privacy-note">
-            <Icon name="check" size={14} /> O arquivo é validado (extensão, tipo e assinatura) antes do envio. Nenhuma questão é aprovada automaticamente.
+            <Icon name="check" size={14} /> Nenhuma questão é aprovada automaticamente.
           </p>
         </section>
 
@@ -531,7 +680,7 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
                       <span className="history-item__body">
                         <strong title={entry.fileName}>{entry.fileName}</strong>
                         <span>
-                          {entry.questionCount} questão(ões) · {entry.pages} pág. · {methodLabel(entry.method)}
+                          {entry.questionCount} questão(ões) · {entry.pages} pág.
                         </span>
                       </span>
                       {entry.pending > 0 ? (
@@ -565,33 +714,12 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
                 <Link to="/extrator" className="new-document-button">
                   Importar outro documento
                 </Link>
+                <button type="button" className="extraction-delete-button" disabled={busy || !!savingQuestion || deleting} onClick={() => { setDeletionError(""); setConfirmDelete(true); }}>Excluir extração</button>
                 <p className="review-summary">
                   {result.questionCount === 0
-                    ? "O texto foi extraído, mas não encontramos enunciados com segurança suficiente."
-                    : `${result.questionCount} questão(ões) encontradas · ${result.pages} página(s) · extração por ${extractionMethodLabel(result.method)}`}
+                    ? "Não encontramos questões neste documento."
+                    : `${result.questionCount} questão(ões) encontradas · ${result.pages} página(s)`}
                 </p>
-                {result.identification && (
-                  <details
-                    className={`identification-diagnostic ${result.identification.method === "rules" ? "is-fallback" : ""}`}
-                  >
-                    <summary>Detalhes do processamento</summary>
-                    <strong>{identifierLabel(result.identification.method)}</strong>
-                    {result.identification.model && <span>Modelo: {result.identification.model}</span>}
-                    <span>
-                      Extração PDF/OCR: {durationLabel(result.identification.extractionDurationMs ?? 0)}
-                      {result.identification.ollama
-                        ? ` · Ollama: ${durationLabel(result.identification.ollama.durationMs)}${result.identification.ollama.loadDurationMs !== undefined ? ` (carregamento ${durationLabel(result.identification.ollama.loadDurationMs)})` : ""}`
-                        : ` · Identificação: ${durationLabel(result.identification.durationMs)}`}
-                    </span>
-                    {result.identification.ollama?.promptTokens !== undefined && (
-                      <span>
-                        Tokens de entrada: {result.identification.ollama.promptTokens} · Resposta:{" "}
-                        {result.identification.ollama.outputTokens ?? 0} tokens
-                      </span>
-                    )}
-                    {result.identification.reason && <span>{result.identification.reason}</span>}
-                  </details>
-                )}
               </div>
             </div>
 
@@ -600,6 +728,7 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
                 {feedback.message}
               </div>
             )}
+            {result.questions.length > 0 && <ReviewChecklist questions={result.questions} drafts={questionDrafts} selected={selectedQuestion} onSelect={setSelectedQuestion} />}
             {result.questions.length > 0 ? (
               <div className="questions-list">
                 <nav className="question-navigation" aria-label="Navegar pelas questões">
@@ -644,6 +773,12 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
                   .filter(({ index }) => index === selectedQuestion)
                   .map(({ question, index }) => (
                     <article className="question-item" key={question.id}>
+                      {conflict?.id===question.id && <ReviewConflict key={conflict.revision} remote={conflict} local={questionDraft(question)} onResolve={draft=>{
+                        const remote=conflict;
+                        setResult(current=>current?{...current,questions:current.questions.map(item=>item.id===remote.id?remote:item)}:current);
+                        setQuestionDrafts(current=>{const remaining={...current};if(draft)remaining[remote.id]=draft;else delete remaining[remote.id];return remaining;});
+                        setConflict(null);setFeedback({kind:"warning",message:draft?"Conciliação preparada. Confira os campos e salve novamente.":"Versão salva carregada."});
+                      }}/>}
                       <div className="question-meta">
                         <span className="question-label">Questão {question.number ?? index + 1}</span>
                         {questionDrafts[question.id] && (
@@ -666,6 +801,7 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
                           pageEnd={questionDraft(question).pageEnd}
                           visualReferences={questionDraft(question).visualReferences}
                           questionLabel={`Questão ${question.number ?? index + 1}`}
+                          compact
                         />
                       )}
                       <div className="question-columns">
@@ -690,6 +826,9 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
                           <section className="question-section">
                             <h3>Enunciado</h3>
                             <p className="question-text">{question.prompt ?? question.text}</p>
+                            <QuestionIllustrations
+                              figures={questionIllustrations([{ documentId: result.origin.id ?? "", visualReferences: questionDraft(question).visualReferences }])}
+                            />
                             {question.missingComponents?.includes("prompt") && (
                               <p className="question-answer-empty">
                                 Enunciado não identificado com segurança; revise o texto completo.
@@ -771,8 +910,8 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
                               <div role="status" aria-live="polite">
                                 <p>{progress.message}</p>
 
-                                {(classification?.status === "running" ||
-                                  classification?.status === "queued") && (
+                                {classification?.version !== undefined && (classification.status === "running" ||
+                                  classification.status === "queued") && (
                                   <button
                                     type="button"
                                     onClick={async () => {
@@ -799,33 +938,42 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
                                 {classification?.stale && (
                                   <p>O conteúdo foi alterado após a análise. Solicite uma nova análise.</p>
                                 )}
+                                <label className="question-edit-field">
+                                  <span>Série da prova</span>
+                                  <select
+                                    value={examGrade ?? classification?.examGrade ?? ""}
+                                    disabled={classification?.status === "running" || classification?.status === "queued"}
+                                    onChange={(event) => setExamGrade(event.currentTarget.value)}
+                                  >
+                                    <option value="">Não informada</option>
+                                    {SCHOOL_YEARS.map((year) => (
+                                      <option key={year}>{year}</option>
+                                    ))}
+                                  </select>
+                                </label>
                                 <button
                                   type="button"
                                   disabled={
                                     classification?.status === "running" ||
                                     classification?.status === "queued"
                                   }
-                                  onClick={() => setAnalysisAttempt((n) => n + 1)}
+                                  onClick={() => {
+                                    setQuestionDrafts((current) => releaseSuggestions(current, result.questions, classification));
+                                    // A nova análise tem o mesmo conteúdo de origem: libera o preenchimento outra vez.
+                                    appliedClassifications.current.clear();
+                                    setAnalysisAttempt((n) => n + 1);
+                                  }}
                                 >
                                   Classificar novamente
                                 </button>
                               </div>
                             </div>
 
-                            {classification?.suggestions
-                              .filter((s) => s.questionId === question.id && s.processingMs !== undefined)
-                              .map((s) => (
-                                <p className="classification-timing" key={s.questionId}>
-                                  Tempo de classificação: {(s.processingMs! / 1000).toFixed(1)} s ·{" "}
-                                  {s.targetMet ? "Dentro" : "Acima"} da meta de {(s.targetMs ?? 15000) / 1000}{" "}
-                                  s
-                                </p>
-                              ))}
                             <p className="editor-help">
-                              A IA preenche os campos vazios. Confira os dados e salve. BNCC não é preenchida
-                              automaticamente.
+                              A IA preenche os campos vazios e sugere habilidades BNCC quando há correspondência no catálogo. Confira e salve.
                             </p>
                             <PedagogyFields
+                              bnccEditorRef={bnccEditor}
                               pedagogy={questionDraft(question).pedagogy}
                               onChange={(change) =>
                                 setQuestionDrafts((current) => {
@@ -925,6 +1073,12 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
               </p>
             )}
 
+            {result.origin.id && (
+              <details key={result.origin.id} className="source-preview" onToggle={(event) => setShowImages(event.currentTarget.open)}>
+                <summary>Imagens extraídas e páginas do documento</summary>
+                {showImages && <ExtractedImages documentId={result.origin.id} pages={result.pages} page={result.questions[selectedQuestion]?.pageStart ?? 1} questions={result.questions} />}
+              </details>
+            )}
             {result.text && (
               <details className="source-preview">
                 <summary>Consultar texto extraído do documento</summary>

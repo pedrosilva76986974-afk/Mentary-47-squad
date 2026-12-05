@@ -1,5 +1,6 @@
 import { QuestionParsingSession } from "./question-parser-session.service.js";
 import type { ParsedQuestion } from "./question-assembly.service.js";
+import { isPrintedAnswerKeyPage } from "./answer-key.service.js";
 
 function getPageLines(pageText: string): string[] {
   const separatedExplicitLabels = pageText.replace(
@@ -45,6 +46,12 @@ function getPageLines(pageText: string): string[] {
 function parseQuestions(pageTexts: string[]): ParsedQuestion[] {
   const session = new QuestionParsingSession();
   pageTexts.forEach((pageText, pageIndex) => {
+    const essay = /^\s*(?:PROPOSTA DE REDA[ÇC][ÃA]O|RASCUNHO DA REDA[ÇC][ÃA]O)\s*$/im.test(pageText)
+      || (/^\s*RASCUNHO\s*$/im.test(pageText) && /transcreva\s+a\s+sua\s+reda[çc][ãa]o/i.test(pageText));
+    if (isPrintedAnswerKeyPage(pageText) || (essay && !/^\s*QUEST[ÃA]O\s+\d+/im.test(pageText))) {
+      session.closeSection();
+      return;
+    }
     for (const line of getPageLines(pageText)) session.addLine(line, pageIndex + 1);
   });
   return session.finish();

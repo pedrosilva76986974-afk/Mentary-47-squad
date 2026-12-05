@@ -15,6 +15,25 @@ export function createQuestionDraft(question: Question): ReviewUpdate {
   };
 }
 
+/** Keep manual edits when a background repair changes the draft's base revision. */
+export function rebaseDraftAfterStructure(
+  draft: ReviewUpdate,
+  previous: Question,
+  updated: Question,
+): ReviewUpdate {
+  if (!previous.revision || previous.revision !== draft.expectedRevision || !updated.revision) return draft;
+  const before = createQuestionDraft(previous);
+  const after = createQuestionDraft(updated);
+  const alternativesEdited = JSON.stringify(draft.alternatives) !== JSON.stringify(before.alternatives);
+  return {
+    ...draft,
+    expectedRevision: updated.revision,
+    prompt: draft.prompt === before.prompt ? after.prompt : draft.prompt,
+    alternatives: alternativesEdited ? draft.alternatives : after.alternatives,
+    answerKey: alternativesEdited || draft.answerKey !== before.answerKey ? draft.answerKey : after.answerKey,
+  };
+}
+
 export type SavedReviewDraft = { version: 1; documentId: string; expiresAt: number; drafts: Record<string, ReviewUpdate> };
 export const draftStorageKey = (documentId: string) => `mentary:review-drafts:v1:${documentId}`;
 

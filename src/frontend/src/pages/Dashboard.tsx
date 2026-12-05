@@ -3,7 +3,7 @@ import { Icon } from "../components/Icon.js";
 import { Alert, Badge, BarList, EmptyState, PageHeader, Panel, Skeleton, StatCard, TrendChart, percent } from "../components/ui.js";
 import { errorText, getJson } from "../lib/api.js";
 import { GAP_THRESHOLD, aggregate, formatDate, mergeGroups, useAssessmentData } from "../lib/assessments.js";
-import { methodLabel, useDocumentHistory } from "../lib/document-history.js";
+import { useDocumentHistory } from "../lib/document-history.js";
 import { Link } from "../lib/router.js";
 
 function useBankTotal() {
@@ -69,7 +69,7 @@ export function Dashboard() {
         <StatCard label="Documentos processados" value={history.length} hint="Importados neste navegador" icon="file" />
         <StatCard label="Questões extraídas" value={docs.extracted} hint="Desses documentos" icon="sparkle" />
         <StatCard label="Pendentes de revisão" value={docs.pending} hint="Aguardando validação humana" icon="clock" tone={docs.pending ? "warning" : "default"} />
-        <StatCard label="Questões no banco" value={bank.total ?? (bank.error ? "—" : "…")} hint={bank.error ? "API indisponível" : "Aprovadas e publicadas"} icon="bank" tone="success" />
+        <StatCard label="Questões no banco" value={bank.total ?? (bank.error ? "—" : "…")} hint={bank.error ? "Indisponível no momento" : "Aprovadas e publicadas"} icon="bank" tone="success" />
         <StatCard label="Avaliações aplicadas" value={applications?.length ?? (error ? "—" : "…")} hint="Importadas do sistema principal" icon="assessment" />
         <StatCard
           label="Desempenho médio"
@@ -106,7 +106,7 @@ export function Dashboard() {
                   <Link to={`/revisao?review=${encodeURIComponent(item.id)}`} className="row-list__item">
                     <span className="row-list__main">
                       <strong>{item.fileName}</strong>
-                      <span>{methodLabel(item.method)} · importado em {formatDate(item.importedAt)}</span>
+                      <span>Importado em {formatDate(item.importedAt)}</span>
                     </span>
                     <Badge tone="warning">{item.pending} pendente(s)</Badge>
                   </Link>

@@ -10,11 +10,11 @@ test("classification fills empty pedagogy fields without replacing human data", 
   assert.deepEqual(next.bnccSkills, ["EM13CNT101"]);
   assert.equal(next.grade, "Ensino Médio");
   assert.equal(current.area, "");
-  assert.deepEqual(fillEmptyPedagogy({ bnccSkills: [] }, { bnccSkills: ["EF01MA08"] }).bnccSkills, []);
+  assert.deepEqual(fillEmptyPedagogy({ bnccSkills: [] }, { bnccSkills: ["EF01MA08"] }).bnccSkills, ["EF01MA08"]);
 });
 
-test("classification fills the full form and never introduces BNCC", () => {
-  const next = fillEmptyPedagogy({ area: "", difficulty: "unknown" as const }, { area: "Matemática", grade: "", topic: "Adição", descriptor: "Somar números", difficulty: "easy", bnccSkills: ["INVALID"] });
-  assert.equal(next.topic, "Adição"); assert.equal(next.descriptor, "Somar números"); assert.equal(next.difficulty, "easy"); assert.equal(next.grade, ""); assert.equal(next.bnccSkills, undefined);
+test("classification fills the full form with the catalog skill and grade", () => {
+  const next = fillEmptyPedagogy({ area: "", difficulty: "unknown" as const }, { area: "Matemática", grade: "1º ano do Ensino Fundamental", topic: "Adição", descriptor: "Somar números", difficulty: "easy", bnccSkills: ["EF01MA08"] });
+  assert.equal(next.topic, "Adição"); assert.equal(next.descriptor, "Somar números"); assert.equal(next.difficulty, "easy"); assert.equal(next.grade, "1º ano do Ensino Fundamental"); assert.deepEqual(next.bnccSkills, ["EF01MA08"]);
   assert.equal(fillEmptyPedagogy({ difficulty: "hard" }, { difficulty: "easy" }).difficulty, "hard");
 });

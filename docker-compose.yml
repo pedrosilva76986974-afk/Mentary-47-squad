@@ -17,5 +17,33 @@ services:
       timeout: 5s
       retries: 10
 
+  # API + interface em container. Só sobe com: docker compose --profile app up -d --build
+  app:
+    profiles: ["app"]
+    build: .
+    image: mentary-app
+    container_name: mentary-app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-mentary}:${POSTGRES_PASSWORD:-mentary_local_password}@postgres:5432/${POSTGRES_DB:-mentary}
+      DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-10}
+      MENTARY_OCR_ENGINE: tesseract
+      # O Ollama roda fora do container, no próprio computador.
+      OLLAMA_BASE_URL: ${OLLAMA_DOCKER_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3.5:2b}
+      OLLAMA_NUM_GPU: ${OLLAMA_NUM_GPU:-}
+      OLLAMA_TARGET_MS: ${OLLAMA_TARGET_MS:-15000}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      # Igual ao banco: só este computador acessa.
+      - "127.0.0.1:${MENTARY_DOCKER_PORT:-3000}:3000"
+    volumes:
+      - mentary-uploads:/app/src/backend/uploads
+
 volumes:
   mentary-postgres-data:
+  mentary-uploads:

@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Alert, BarList, EmptyState, PageHeader, Panel, Skeleton, StatCard, percent, performanceTone } from "../components/ui.js";
 import { GAP_THRESHOLD, aggregate, classKey, formatDate, mergeGroups, useAssessmentData, type ApplicationDetail, type Group } from "../lib/assessments.js";
 import { Link } from "../lib/router.js";
+import { MIN_RESPONSES, questionQuality } from "../utils/question-quality.js";
 
 function useFiltered(details: ApplicationDetail[] | null, classFilter: string) {
   return useMemo(() => (details ?? []).filter((detail) => !classFilter || classKey(detail) === classFilter), [details, classFilter]);
@@ -115,8 +116,36 @@ export function Performance() {
         <Panel title="Mapa de calor por habilidade" description="Acertos por habilidade em cada aplicação (até 8 aplicações).">
           <Heatmap details={filtered} dimension="skills" />
         </Panel>
+        <QuestionQuality details={filtered} />
       </StateWrapper>
     </div>
+  );
+}
+
+function QuestionQuality({ details }: { details: ApplicationDetail[] }) {
+  const flagged = details.flatMap((detail) => detail.results.questions.map((question, index) => ({
+    key: `${detail.id}-${question.id}`, detail, number: index + 1, question, flags: questionQuality(question),
+  }))).filter((item) => item.flags.length);
+  return (
+    <Panel
+      title="Qualidade das questões"
+      description={`Questões com comportamento fora do esperado em cada aplicação (a partir de ${MIN_RESPONSES} respostas). A discriminação compara os 27% com mais e com menos acertos na prova.`}
+    >
+      {!flagged.length ? <p className="muted">Nenhuma questão com comportamento fora do esperado.</p> : (
+        <ul className="gap-questions">
+          {flagged.slice(0, 20).map(({ key, detail, number, question, flags }) => (
+            <li key={key}>
+              <div className="gap-questions__head">
+                <strong>Questão {number} · {detail.title}</strong>
+                <span className={`pill pill--${performanceTone(question.percentage)}`}>{percent(question.percentage)}</span>
+              </div>
+              {question.prompt && <p className="muted">{question.prompt.length > 160 ? `${question.prompt.slice(0, 160)}…` : question.prompt}</p>}
+              <p>{flags.map((flag) => flag.message).join(" ")}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
   );
 }
 
@@ -164,7 +193,7 @@ export function LearningGaps() {
         </Panel>
         <Panel title="Próximo passo">
           <p className="muted">
-            Para planejar a intervenção, consulte <Link to="/planos">Planos de recomposição</Link> ou selecione questões das habilidades críticas no <Link to="/banco">Banco de questões</Link>.
+            Para planejar a intervenção, gere um <Link to="/planos">plano de recomposição</Link> ou selecione questões das habilidades críticas no <Link to="/banco">Banco de questões</Link>.
           </p>
         </Panel>
       </StateWrapper>

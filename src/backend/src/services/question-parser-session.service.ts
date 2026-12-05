@@ -118,6 +118,12 @@ class QuestionParsingSession {
     return mergeQuestionFragments(this.questions);
   }
 
+  closeSection(): void {
+    this.finishActive();
+    this.insideSupplementaryList = false;
+    this.insideAdministrativeInstructions = false;
+  }
+
   private finishActive(): void {
     if (!this.active) return;
     const question = finalizeQuestionDraft(this.active);

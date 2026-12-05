@@ -1,6 +1,13 @@
+import { SaebFilter } from "../components/SaebFilter.js";
+import { saebName } from "../utils/saeb.js";
+import { assessmentFromBank } from "../utils/assessment-from-bank.js";
+import { setAssessmentDraft } from "../utils/assessment-draft.js";
+import { subscribeToBankUpdates } from "../utils/bank-updates.js";
+import { Link, navigate } from "../lib/router.js";
+import { QuestionIllustrations } from "../components/QuestionIllustrations.js";
+import { questionIllustrations } from "../utils/question-illustrations.js";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { PageHeader } from "../components/ui.js";
-import { Link } from "../lib/router.js";
 import { readApiResponse } from "../utils/api-response.js";
 type BankQuestion = {
   id: string;
@@ -14,6 +21,7 @@ type BankQuestion = {
     descriptor?: string;
     bnccSkills?: string[];
     difficulty?: string;
+    saebLevel?: string;
   };
   sources: Array<{
     documentId: string;
@@ -21,6 +29,7 @@ type BankQuestion = {
     pageStart: number | null;
     pageEnd: number | null;
     visualReferences?: Array<{
+      kind: "image" | "graphic";
       page: number;
       region?: { x: number; y: number; width: number; height: number };
     }>;
@@ -92,7 +101,11 @@ export function QuestionBank() {
     setPage(1);
     setQuery(new URLSearchParams(Object.entries(filters).filter(([, v]) => v.trim())).toString());
   }
-  async function loadSelection(download: boolean) {
+  useEffect(() => subscribeToBankUpdates(() => {
+    setSelection([]);
+    setAttempt((n) => n + 1);
+  }), []);
+  async function loadSelection(download: boolean, create = false) {
     if (selectionRequest.current || !selected.length) return;
     const controller = new AbortController();
     selectionRequest.current = controller;
@@ -108,6 +121,11 @@ export function QuestionBank() {
       const data = await readApiResponse<{ questions: BankQuestion[] }>(response);
       if (controller.signal.aborted) return;
       setSelection(data.questions);
+      if (create) {
+        setAssessmentDraft(assessmentFromBank(data.questions));
+        navigate("/avaliacoes");
+        return;
+      }
       if (download) {
         const url = URL.createObjectURL(
           new Blob([JSON.stringify(data, null, 2)], {
@@ -140,15 +158,23 @@ export function QuestionBank() {
       <div className="bank-panel">
         <form className="bank-filters" onSubmit={search}>
           {fields.map((field) => (
-            <label className="question-edit-field" key={field.key}>
+            <label className={`question-edit-field${field.key === "bncc" ? " bank-filter-search-field" : ""}`} key={field.key}>
               <span>{field.label}</span>
               <input
                 value={filters[field.key] ?? ""}
+                className={field.key === "bncc" ? "bank-filter-search" : undefined}
+                aria-label={field.key === "bncc" ? "Pesquisar habilidade BNCC" : undefined}
                 onChange={(e) => {
                   const value = e.currentTarget.value;
                   setFilters((current) => ({ ...current, [field.key]: value }));
                 }}
               />
+              {field.key === "bncc" && (
+                <svg className="bank-filter-search__icon" aria-hidden="true" viewBox="0 0 24 24" fill="none">
+                  <circle cx="10.8" cy="10.8" r="6.8" stroke="currentColor" strokeWidth="1.8" />
+                  <path d="m16 16 4.2 4.2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                </svg>
+              )}
             </label>
           ))}
           <label className="question-edit-field">
@@ -166,6 +192,10 @@ export function QuestionBank() {
               <option value="hard">Difícil</option>
               <option value="unknown">Não definida</option>
             </select>
+          </label>
+          <label className="question-edit-field">
+            <span>Nível SAEB</span>
+            <SaebFilter value={filters.saebLevel ?? ""} onChange={(value) => setFilters((current) => ({ ...current, saebLevel: value }))} />
           </label>
           <div className="bank-actions">
             <button type="submit">Pesquisar</button>
@@ -189,6 +219,9 @@ export function QuestionBank() {
           </button>
           <button type="button" disabled={!selected.length || selectionBusy} onClick={() => void loadSelection(true)}>
             Exportar seleção
+          </button>
+          <button type="button" disabled={!selected.length || selectionBusy} onClick={() => void loadSelection(false, true)}>
+            Criar avaliação
           </button>
           <button
             type="button"
@@ -234,6 +267,7 @@ export function QuestionBank() {
                   .join(" · ") || "Metadados não informados"}
               </p>
               <p className="question-text">{question.prompt}</p>
+              <QuestionIllustrations figures={questionIllustrations(question.sources)} imageClassName="bank-visual" />
               <ul className="question-alternatives">
                 {question.alternatives.map((a, i) => (
                   <li key={i}>
@@ -245,8 +279,15 @@ export function QuestionBank() {
                 <summary>Gabarito e informações pedagógicas</summary>
                 <p>Gabarito: {question.answerKey}</p>
                 <p>Descritor: {question.pedagogy.descriptor || "Não informado"}</p>
-                <p>BNCC: {question.pedagogy.bnccSkills?.join(", ") || "Não informada"}</p>
-                <p>
+                <div className="bncc-bank-field">
+                  <strong>Habilidades BNCC</strong>
+                  {question.pedagogy.bnccSkills?.length ? (
+                    <ul className="bncc-field__list">
+                      {question.pedagogy.bnccSkills.map(code => <li className="bncc-field__item" key={code}><span>{code}</span></li>)}
+                    </ul>
+                  ) : <p>Não informadas</p>}
+                </div>
+                {question.pedagogy.saebLevel ? <p>{saebName(question.pedagogy.saebLevel)}</p> : <p>
                   Dificuldade:{" "}
                   {(
                     {
@@ -255,7 +296,7 @@ export function QuestionBank() {
                       hard: "Difícil",
                     } as Record<string, string>
                   )[question.pedagogy.difficulty ?? ""] ?? "Não definida"}
-                </p>
+                </p>}
               </details>
               <details>
                 <summary>Origens ({question.sources.length})</summary>

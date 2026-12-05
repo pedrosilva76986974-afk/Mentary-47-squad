@@ -7,8 +7,16 @@ export default defineConfig({
   publicDir: "public",
   server: {
     port: 5173,
+    // Só este computador abre o site de desenvolvimento.
+    host: "127.0.0.1",
     proxy: {
+      "/docs": { target: "http://localhost:3000", changeOrigin: true },
+      "/openapi.json": { target: "http://localhost:3000", changeOrigin: true },
       "/health": { target: "http://localhost:3000", changeOrigin: true },
+      "/schools": { target: "http://localhost:3000", changeOrigin: true },
+      "/bncc": { target: "http://localhost:3000", changeOrigin: true },
+      "/saeb": { target: "http://localhost:3000", changeOrigin: true },
+      "/recovery-plans": { target: "http://localhost:3000", changeOrigin: true },
       "/assessments": { target: "http://localhost:3000", changeOrigin: true },
       "/questions": { target: "http://localhost:3000", changeOrigin: true },
       "/documents": {
