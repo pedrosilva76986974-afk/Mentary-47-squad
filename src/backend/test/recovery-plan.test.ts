@@ -1,6 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { suggestActivities, validateActivities, validateFocus } from "../src/services/recovery-plan.service.js";
+import { parsePlanReview, suggestActivities, validateActivities, validateFocus } from "../src/services/recovery-plan.service.js";
+
+test("a decision needs a reviewer, and rejecting also needs the reason", () => {
+  const base = { expectedRevision: 1, reviewer: "Coordenação" };
+  assert.equal(parsePlanReview({ ...base, status: "approved" }).status, "approved");
+  assert.throws(() => parsePlanReview({ expectedRevision: 1, status: "approved" }), /responsável/);
+  assert.throws(() => parsePlanReview({ ...base, status: "rejected" }), /motivo/);
+  assert.throws(() => parsePlanReview({ ...base, status: "rejected", reviewNote: "   " }), /motivo/);
+  assert.equal(parsePlanReview({ ...base, status: "rejected", reviewNote: "Atividades longas demais" }).note, "Atividades longas demais");
+});
 
 test("focus accepts 1 to 6 distinct gaps with a valid success rate", () => {
   assert.deepEqual(validateFocus([{ kind: "skill", id: " EF09MA14 ", percentage: 32.456 }]), [{ kind: "skill", id: "EF09MA14", percentage: 32.46 }]);

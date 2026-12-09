@@ -172,9 +172,8 @@ function planId(id: string) {
  * Edita, aprova ou rejeita. Aprovar exige o responsável; editar um plano já decidido
  * o devolve para aprovação, para que nenhuma mudança fique valendo sem revisão.
  */
-export async function reviewRecoveryPlan(id: string, body: unknown) {
-  await requireDatabase();
-  planId(id);
+/** Valida o pedido de revisão antes de tocar no banco. Rejeitar exige o motivo, para orientar a próxima versão. */
+export function parsePlanReview(body: unknown) {
   if (!body || typeof body !== "object") invalid("Envie as alterações do plano.");
   const input = body as Record<string, unknown>;
   if (!Number.isSafeInteger(input.expectedRevision)) invalid("Informe a versão do plano que está sendo alterada.");
@@ -185,6 +184,14 @@ export async function reviewRecoveryPlan(id: string, body: unknown) {
   const reviewer = text(input.reviewer, "o responsável", 200, false);
   const note = text(input.reviewNote, "a observação", 1000, false);
   if ((status === "approved" || status === "rejected") && !reviewer) invalid("Informe o responsável pela decisão.");
+  if (status === "rejected" && !note) invalid("Explique o motivo da rejeição.");
+  return { input, status: status as PlanStatus | undefined, activities, title, reviewer, note };
+}
+
+export async function reviewRecoveryPlan(id: string, body: unknown) {
+  await requireDatabase();
+  planId(id);
+  const { input, status, activities, title, reviewer, note } = parsePlanReview(body);
 
   const client = await getDatabasePool().connect();
   try {

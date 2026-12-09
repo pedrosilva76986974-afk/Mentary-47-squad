@@ -4,6 +4,16 @@ import { errorText, getJson } from "../lib/api.js";
 import { GAP_THRESHOLD, classKey, mergeGroups, useAssessmentData } from "../lib/assessments.js";
 import { Link } from "../lib/router.js";
 import { useRegistryNames } from "../lib/registry.js";
+import { ConfirmDialog } from "../components/ConfirmDialog.js";
+
+const REVIEWER_KEY = "mentary:plan-reviewer";
+function rememberedReviewer(): string {
+  try {
+    return localStorage.getItem(REVIEWER_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
 import { readApiResponse } from "../utils/api-response.js";
 
 type Focus = { kind: "skill" | "descriptor" | "question"; id: string; percentage: number };
@@ -227,8 +237,12 @@ export function RecoveryPlans() {
 function PlanCard({ plan, onChange }: { plan: Plan; onChange: (plan: Plan) => void }) {
   const names = useRegistryNames();
   const [activities, setActivities] = useState(plan.activities);
-  const [reviewer, setReviewer] = useState(plan.reviewer ?? "");
+  // Quem decidiu da última vez já vem preenchido; o nome fica só neste navegador.
+  const [reviewer, setReviewer] = useState(() => plan.reviewer ?? rememberedReviewer());
   const [note, setNote] = useState(plan.reviewNote ?? "");
+  const [confirming, setConfirming] = useState(false);
+  const [noteError, setNoteError] = useState("");
+  const noteInput = useRef<HTMLInputElement>(null);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: "error" | "success"; message: string } | null>(null);
   useEffect(() => setActivities(plan.activities), [plan.revision]);
@@ -248,12 +262,30 @@ function PlanCard({ plan, onChange }: { plan: Plan; onChange: (plan: Plan) => vo
         ...(status ? { status, reviewer, reviewNote: note } : {}),
       });
       onChange(next);
+      setConfirming(false);
+      if (status === "approved" || status === "rejected") {
+        try {
+          localStorage.setItem(REVIEWER_KEY, reviewer.trim());
+        } catch {
+          // Sem armazenamento local, o nome só não fica lembrado.
+        }
+      }
       setFeedback({ kind: "success", message: status === "approved" ? "Plano aprovado." : status === "rejected" ? "Plano rejeitado." : status === "pending" ? "Plano reaberto para revisão." : "Alterações salvas. O plano volta para aprovação." });
     } catch (e) {
+      setConfirming(false);
       setFeedback({ kind: "error", message: errorText(e, "Não foi possível salvar o plano.") });
     } finally {
       setSaving(false);
     }
+  }
+
+  function reject() {
+    if (!note.trim()) {
+      setNoteError("Escreva o motivo da rejeição. Ele orienta a próxima versão do plano.");
+      noteInput.current?.focus();
+      return;
+    }
+    void save("rejected");
   }
 
   return (
@@ -301,17 +333,45 @@ function PlanCard({ plan, onChange }: { plan: Plan; onChange: (plan: Plan) => vo
           <input value={reviewer} maxLength={200} onChange={(event) => setReviewer(event.currentTarget.value)} placeholder="Nome do professor ou da coordenação" />
         </label>
         <label className="field">
-          <span>Observação (opcional)</span>
-          <input value={note} maxLength={1000} onChange={(event) => setNote(event.currentTarget.value)} />
+          <span>Observação (obrigatória para rejeitar)</span>
+          <input
+            ref={noteInput}
+            value={note}
+            maxLength={1000}
+            aria-invalid={noteError ? true : undefined}
+            aria-describedby={noteError ? `nota-${plan.id}` : undefined}
+            onChange={(event) => { setNote(event.currentTarget.value); setNoteError(""); }}
+            placeholder="Ex.: atividades longas demais para uma aula"
+          />
+          {noteError && <small id={`nota-${plan.id}`} className="field__error" role="alert">{noteError}</small>}
         </label>
       </div>
       <div className="plan-actions">
         {dirty && <button type="button" className="button button--secondary" disabled={saving} onClick={() => void save()}>Salvar alterações</button>}
-        {plan.status !== "approved" && <button type="button" className="button button--primary" disabled={saving || !reviewer.trim()} onClick={() => void save("approved")}>Aprovar plano</button>}
-        {plan.status !== "rejected" && <button type="button" className="button button--danger" disabled={saving || !reviewer.trim()} onClick={() => void save("rejected")}>Rejeitar</button>}
+        {plan.status !== "approved" && <button type="button" className="button button--primary" disabled={saving || !reviewer.trim()} onClick={() => setConfirming(true)}>Aprovar plano</button>}
+        {plan.status !== "rejected" && <button type="button" className="button button--danger" disabled={saving || !reviewer.trim()} onClick={reject}>Rejeitar</button>}
         {plan.status !== "pending" && !dirty && <button type="button" className="button button--ghost" disabled={saving} onClick={() => void save("pending")}>Reabrir revisão</button>}
       </div>
       {feedback && <p className={`feedback ${feedback.kind}`} role={feedback.kind === "error" ? "alert" : "status"}>{feedback.message}</p>}
+      {confirming && (
+        <ConfirmDialog
+          title="Aprovar este plano?"
+          confirmLabel={saving ? "Aprovando…" : "Aprovar plano"}
+          busy={saving}
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => void save("approved")}
+        >
+          <p>
+            <strong>{activities.length} {activities.length === 1 ? "atividade" : "atividades"}</strong> para a turma{" "}
+            <strong>{names.classLabel(plan.schoolId, plan.classId)}</strong>, aprovadas em nome de <strong>{reviewer.trim()}</strong>.
+          </p>
+          <ul className="confirm-dialog__list">
+            {activities.map((activity, index) => <li key={index}>{activity.title || `Atividade ${index + 1}`}{activity.duration ? ` · ${activity.duration}` : ""}</li>)}
+          </ul>
+          {dirty && <p>As mudanças feitas nas atividades também serão salvas.</p>}
+          <p>Depois de aprovado, o plano pode ser aplicado em sala. Se precisar mudar algo, use "Reabrir revisão".</p>
+        </ConfirmDialog>
+      )}
     </Panel>
   );
 }

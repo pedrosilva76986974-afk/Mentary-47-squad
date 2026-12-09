@@ -268,7 +268,7 @@ export const openApiDocument = {
           properties: {
             expectedRevision: { type: "integer" }, status: { enum: ["pending", "approved", "rejected"] },
             title: { type: "string" }, activities: { type: "array", items: ref("PlanActivity") },
-            reviewer: { type: "string", maxLength: 200 }, reviewNote: { type: "string", maxLength: 1000 },
+            reviewer: { type: "string", maxLength: 200 }, reviewNote: { type: "string", maxLength: 1000, description: "Obrigatória ao rejeitar (status rejected)." },
           },
         }),
         responses: { 200: json(ref("RecoveryPlan")), ...errors(400, 404, 409) },
