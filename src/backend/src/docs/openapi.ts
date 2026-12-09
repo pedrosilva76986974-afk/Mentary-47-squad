@@ -62,6 +62,7 @@ export const openApiDocument = {
     "/documents": {
       get: {
         tags: ["Extrações"], summary: "Listar extrações (ativas ou na lixeira)",
+        description: "Além da página pedida, `pending` traz o total de questões aguardando revisão e de documentos com pendências, considerando a busca.",
         parameters: [query("state", "active (padrão) ou deleted (lixeira).", { enum: ["active", "deleted"] }), query("q", "Busca pelo nome do arquivo (até 200 caracteres)."), page, pageSize(50)],
         responses: { 200: json(anyObject), ...errors(400) },
       },

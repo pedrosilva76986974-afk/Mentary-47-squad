@@ -58,6 +58,13 @@ export async function listExtractions(query: Record<string, unknown>) {
         ORDER BY d.processed_at DESC,d.document_id`,
         [q, pageSize, (page - 1) * pageSize],
       );
+      const pending = (
+        await client.query(
+          `SELECT count(*)::int AS questions,count(DISTINCT document_id)::int AS documents FROM extrator.review_questions
+          WHERE status='pending_review' AND document_id IN (SELECT document_id FROM extrator.review_documents ${where})`,
+          [q],
+        )
+      ).rows[0] as { questions: number; documents: number };
       await client.query("COMMIT");
       return {
         extractions: rows.rows.map((row) => ({
@@ -69,6 +76,7 @@ export async function listExtractions(query: Record<string, unknown>) {
         page,
         pageSize,
         pages: Math.ceil(total / pageSize),
+        pending,
         unavailableCount: 0,
       };
     } catch (error) {
@@ -153,6 +161,10 @@ export async function listExtractions(query: Record<string, unknown>) {
     page,
     pageSize,
     pages: Math.ceil(entries.length / pageSize),
+    pending: {
+      questions: entries.reduce((sum, entry) => sum + entry.pending, 0),
+      documents: entries.filter((entry) => entry.pending > 0).length,
+    },
     unavailableCount,
   };
 }

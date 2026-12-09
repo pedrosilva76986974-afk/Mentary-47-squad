@@ -249,6 +249,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .row-list li + li { border-top: 1px solid var(--border); }
 .row-list__item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 4px; color: inherit; text-decoration: none; border-radius: var(--radius-sm); }
 .row-list__item:hover { background: var(--surface-2); }
+.row-list__button { width: 100%; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
+.plan-anchor { scroll-margin-top: 16px; border-radius: var(--radius); }
+.plan-anchor:focus-visible { outline: none; box-shadow: var(--ring); }
 .row-list__main { display: grid; min-width: 0; }
 .row-list__main strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .row-list__main span { color: var(--text-3); font-size: 12.5px; }

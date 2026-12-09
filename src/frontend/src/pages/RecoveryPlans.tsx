@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Badge, EmptyState, PageHeader, Panel, Skeleton, percent } from "../components/ui.js";
 import { errorText, getJson } from "../lib/api.js";
 import { GAP_THRESHOLD, classKey, mergeGroups, useAssessmentData } from "../lib/assessments.js";
@@ -24,12 +24,43 @@ async function send<T>(path: string, method: string, body: unknown): Promise<T> 
 export function RecoveryPlans() {
   const { details, error, retry } = useAssessmentData(true);
   const names = useRegistryNames();
+  const [queue, setQueue] = useState<Plan[] | null>(null);
+  const [queueError, setQueueError] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    getJson<{ plans: Plan[] }>("/recovery-plans?status=pending", controller.signal)
+      .then((data) => setQueue(data.plans))
+      .catch((e: unknown) => !controller.signal.aborted && setQueueError(errorText(e, "Não foi possível consultar os planos pendentes.")));
+    return () => controller.abort();
+  }, []);
   const classes = useMemo(() => {
     const map = new Map<string, { schoolId: string; classId: string }>();
     for (const detail of details ?? []) map.set(classKey(detail), { schoolId: detail.schoolId, classId: detail.classId });
+    // Turmas com plano pendente entram mesmo sem aplicação carregada, para o plano poder ser aberto.
+    for (const plan of queue ?? []) map.set(classKey(plan), { schoolId: plan.schoolId, classId: plan.classId });
     return [...map.entries()].sort((a, b) => names.classLabel(a[1].schoolId, a[1].classId).localeCompare(names.classLabel(b[1].schoolId, b[1].classId), "pt-BR"));
-  }, [details, names]);
+  }, [details, names, queue]);
   const [selectedClass, setSelectedClass] = useState("");
+  // Plano a destacar depois que a lista da turma carregar (vindo da fila ou de ?plano= no endereço).
+  const [focusPlan, setFocusPlan] = useState(() => new URLSearchParams(window.location.search).get("plano") ?? "");
+  const focusApplied = useRef(false);
+  useEffect(() => {
+    if (focusApplied.current || !focusPlan || !queue) return;
+    const plan = queue.find((item) => item.id === focusPlan);
+    focusApplied.current = true;
+    if (plan) setSelectedClass(classKey(plan));
+  }, [focusPlan, queue]);
+  function openPlan(plan: Plan) {
+    focusApplied.current = true;
+    setSelectedClass(classKey(plan));
+    setFocusPlan(plan.id);
+  }
+  function updateQueue(plan: Plan) {
+    setQueue((list) => {
+      const rest = (list ?? []).filter((item) => item.id !== plan.id);
+      return plan.status === "pending" ? [plan, ...rest].sort((a, b) => b.createdAt.localeCompare(a.createdAt)) : rest;
+    });
+  }
   const current = classes.find(([key]) => key === selectedClass)?.[1] ?? classes[0]?.[1];
   const currentKey = current ? classKey(current) : "";
 
@@ -66,6 +97,15 @@ export function RecoveryPlans() {
       .catch((e: unknown) => !controller.signal.aborted && setPlansError(errorText(e, "Não foi possível consultar os planos.")));
     return () => controller.abort();
   }, [current?.schoolId, current?.classId]);
+  useEffect(() => {
+    if (!focusPlan || !plans?.some((plan) => plan.id === focusPlan)) return;
+    // Os cartões só aparecem depois que os resultados das avaliações carregam.
+    const element = document.getElementById(`plano-${focusPlan}`);
+    if (!element) return;
+    element.scrollIntoView({ block: "start" });
+    element.focus({ preventScroll: true });
+    setFocusPlan("");
+  }, [plans, focusPlan, details]);
 
   async function generate() {
     if (!current || generating) return;
@@ -75,6 +115,7 @@ export function RecoveryPlans() {
       const focus = gaps.filter((gap) => chosen.has(`${gap.kind}:${gap.id}`));
       const plan = await send<Plan>("/recovery-plans", "POST", { schoolId: current.schoolId, classId: current.classId, title: `Plano de recomposição · ${names.class(current.classId)}`, focus });
       setPlans((list) => [plan, ...(list ?? [])]);
+      updateQueue(plan);
     } catch (e) {
       setGenerateError(errorText(e, "Não foi possível gerar o plano."));
     } finally {
@@ -98,6 +139,24 @@ export function RecoveryPlans() {
           </label>
         )}
       />
+      {queueError && <Alert tone="danger">{queueError}</Alert>}
+      {!!queue?.length && (
+        <Panel title={`Aguardando aprovação (${queue.length})`} description="Planos gerados que ainda precisam da revisão de uma pessoa, de todas as turmas.">
+          <ul className="row-list">
+            {queue.map((plan) => (
+              <li key={plan.id}>
+                <button type="button" className="row-list__item row-list__button" onClick={() => openPlan(plan)}>
+                  <span className="row-list__main">
+                    <strong>{names.classLabel(plan.schoolId, plan.classId)}</strong>
+                    <span>{names.text(plan.title)} · criado em {new Date(plan.createdAt).toLocaleDateString("pt-BR")}</span>
+                  </span>
+                  <Badge tone="warning">Revisar</Badge>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
       {error ? (
         <Alert tone="danger" title="Não foi possível carregar os resultados">{error} <button type="button" className="link" onClick={retry}>Tentar novamente</button></Alert>
       ) : !details ? (
@@ -152,7 +211,12 @@ export function RecoveryPlans() {
           {!plans && !plansError ? <Panel><Skeleton lines={4} /></Panel> : plans?.length === 0 ? (
             <Panel><p className="muted">Nenhum plano para esta turma ainda.</p></Panel>
           ) : plans?.map((plan) => (
-            <PlanCard key={plan.id} plan={plan} onChange={(next) => setPlans((list) => list?.map((item) => item.id === next.id ? next : item) ?? null)} />
+            <div key={plan.id} id={`plano-${plan.id}`} tabIndex={-1} className="plan-anchor">
+              <PlanCard plan={plan} onChange={(next) => {
+                setPlans((list) => list?.map((item) => item.id === next.id ? next : item) ?? null);
+                updateQueue(next);
+              }} />
+            </div>
           ))}
         </>
       )}

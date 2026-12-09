@@ -20,20 +20,41 @@ function useBankTotal() {
   return { total, error };
 }
 
+type ServerExtraction = { id: string; fileName: string; processedAt: string; pending: number };
+type PendingPlan = { id: string; schoolId: string; classId: string; title: string; createdAt: string };
+
+/** Trabalho que espera uma pessoa, lido do servidor (vale para qualquer navegador). */
+function useWorkQueue() {
+  const [reviews, setReviews] = useState<{ total: number; pending: { questions: number; documents: number }; items: ServerExtraction[] } | null>(null);
+  const [plans, setPlans] = useState<PendingPlan[] | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    getJson<{ total: number; pending?: { questions: number; documents: number }; extractions: ServerExtraction[] }>("/documents?page=1&pageSize=50", controller.signal)
+      .then((data) => setReviews({
+        total: data.total,
+        pending: data.pending ?? { questions: 0, documents: 0 },
+        items: data.extractions.filter((item) => item.pending > 0).slice(0, 5),
+      }))
+      .catch((e: unknown) => !controller.signal.aborted && setError(errorText(e)));
+    getJson<{ plans: PendingPlan[] }>("/recovery-plans?status=pending", controller.signal)
+      .then((data) => setPlans(data.plans))
+      .catch((e: unknown) => !controller.signal.aborted && setError(errorText(e)));
+    return () => controller.abort();
+  }, []);
+  return { reviews, plans, error };
+}
+
+const count = (value: number | undefined, one: string, many: string) =>
+  value === undefined ? "…" : `${value.toLocaleString("pt-BR")} ${value === 1 ? one : many}`;
+
 export function Dashboard() {
   const history = useDocumentHistory();
   const bank = useBankTotal();
   const { applications, details, error } = useAssessmentData(true);
   const names = useRegistryNames();
+  const work = useWorkQueue();
 
-  const docs = useMemo(
-    () => ({
-      extracted: history.reduce((sum, item) => sum + item.questionCount, 0),
-      pending: history.reduce((sum, item) => sum + item.pending, 0),
-      approved: history.reduce((sum, item) => sum + item.approved, 0),
-    }),
-    [history],
-  );
   const overall = applications ? aggregate(applications) : null;
   const trend = useMemo(
     () =>
@@ -51,7 +72,9 @@ export function Dashboard() {
         .slice(0, 5),
     [details],
   );
-  const pendingDocs = history.filter((item) => item.pending > 0).slice(0, 5);
+  const pendingQuestions = work.reviews?.pending.questions;
+  const pendingPlans = work.plans?.length;
+  const loading = (value: unknown) => (value === undefined ? (work.error ? "—" : "…") : value);
 
   return (
     <div className="page">
@@ -68,9 +91,9 @@ export function Dashboard() {
       />
 
       <div className="stat-grid">
-        <StatCard label="Documentos processados" value={history.length} hint="Importados neste navegador" icon="file" />
-        <StatCard label="Questões extraídas" value={docs.extracted} hint="Desses documentos" icon="sparkle" />
-        <StatCard label="Pendentes de revisão" value={docs.pending} hint="Aguardando validação humana" icon="clock" tone={docs.pending ? "warning" : "default"} />
+        <StatCard label="Questões para revisar" value={loading(pendingQuestions) as string} hint={work.reviews ? `Em ${count(work.reviews.pending.documents, "documento", "documentos")}` : "Aguardando validação humana"} icon="clock" tone={pendingQuestions ? "warning" : "default"} />
+        <StatCard label="Planos para aprovar" value={loading(pendingPlans) as string} hint="Planos de recomposição gerados pela IA" icon="gap" tone={pendingPlans ? "warning" : "default"} />
+        <StatCard label="Documentos importados" value={loading(work.reviews?.total) as string} hint="Extrações ativas no servidor" icon="file" />
         <StatCard label="Questões no banco" value={bank.total ?? (bank.error ? "—" : "…")} hint={bank.error ? "Indisponível no momento" : "Aprovadas e publicadas"} icon="bank" tone="success" />
         <StatCard label="Avaliações aplicadas" value={applications?.length ?? (error ? "—" : "…")} hint="Importadas do sistema principal" icon="assessment" />
         <StatCard
@@ -87,30 +110,33 @@ export function Dashboard() {
         <Panel title="Evolução do desempenho" description="Percentual de acertos por aplicação, em ordem cronológica.">
           {!applications && !error ? <Skeleton lines={4} /> : <TrendChart points={trend} />}
         </Panel>
-        <Panel title="Ações rápidas">
+        <Panel title="O que fazer agora">
           <ul className="quick-actions">
+            {!!pendingQuestions && <li><Link to="/revisao"><Icon name="review" /> <span>Revisar {count(pendingQuestions, "questão", "questões")}</span><Badge tone="warning">{count(work.reviews?.pending.documents, "doc.", "docs.")}</Badge><Icon name="arrow" size={16} /></Link></li>}
+            {!!pendingPlans && <li><Link to={pendingPlans === 1 ? `/planos?plano=${encodeURIComponent(work.plans![0].id)}` : "/planos"}><Icon name="gap" /> <span>Aprovar {count(pendingPlans, "plano", "planos")} de recomposição</span><Icon name="arrow" size={16} /></Link></li>}
+            {!!attention.length && <li><Link to="/lacunas"><Icon name="chart" /> <span>Ver {count(attention.length, "habilidade", "habilidades")} abaixo de {GAP_THRESHOLD}%</span><Icon name="arrow" size={16} /></Link></li>}
             <li><Link to="/extrator"><Icon name="upload" /> <span>Importar prova ou lista</span><Icon name="arrow" size={16} /></Link></li>
-            <li><Link to="/revisao"><Icon name="review" /> <span>Continuar revisões</span><Icon name="arrow" size={16} /></Link></li>
             <li><Link to="/avaliacoes"><Icon name="assessment" /> <span>Importar aplicação</span><Icon name="arrow" size={16} /></Link></li>
-            <li><Link to="/lacunas"><Icon name="gap" /> <span>Ver lacunas de aprendizagem</span><Icon name="arrow" size={16} /></Link></li>
           </ul>
         </Panel>
       </div>
 
       <div className="grid grid--2">
         <Panel title="Questões aguardando revisão" actions={<Link to="/revisao" className="link">Ver todas</Link>}>
-          {pendingDocs.length === 0 ? (
+          {!work.reviews ? (
+            work.error ? <p className="muted">Não foi possível consultar as revisões.</p> : <Skeleton lines={4} />
+          ) : work.reviews.items.length === 0 ? (
             <EmptyState icon="check" title="Nenhuma revisão pendente">Documentos importados com questões em revisão aparecem aqui.</EmptyState>
           ) : (
             <ul className="row-list">
-              {pendingDocs.map((item) => (
+              {work.reviews.items.map((item) => (
                 <li key={item.id}>
                   <Link to={`/revisao?review=${encodeURIComponent(item.id)}`} className="row-list__item">
                     <span className="row-list__main">
                       <strong>{item.fileName}</strong>
-                      <span>Importado em {formatDate(item.importedAt)}</span>
+                      <span>Importado em {formatDate(item.processedAt)}</span>
                     </span>
-                    <Badge tone="warning">{item.pending} pendente(s)</Badge>
+                    <Badge tone="warning">{count(item.pending, "pendente", "pendentes")}</Badge>
                   </Link>
                 </li>
               ))}
