@@ -29,11 +29,27 @@ function ClassFilter({ details, value, onChange }: { details: ApplicationDetail[
 
 function Heatmap({ details, dimension }: { details: ApplicationDetail[]; dimension: "skills" | "descriptors" }) {
   const names = useRegistryNames();
-  const rows = useMemo(() => mergeGroups(details.flatMap((d) => d.results[dimension])).map((g) => g.id).sort(), [details, dimension]);
-  const columns = details.slice(0, 8);
-  if (!rows.length || columns.length < 2) return <p className="muted">O mapa de calor aparece com ao menos duas aplicações que tenham {dimension === "skills" ? "habilidades" : "descritores"} classificados.</p>;
+  const label = dimension === "skills" ? "habilidades BNCC" : "descritores SAEB";
+  // Só entram como colunas as aplicações que têm a dimensão classificada; senão a tabela vira uma grade de "—".
+  const classified = useMemo(() => details.filter((d) => d.results[dimension].some((g) => g.total > 0)), [details, dimension]);
+  const columns = classified.slice(0, 8);
+  const rows = useMemo(() => mergeGroups(classified.slice(0, 8).flatMap((d) => d.results[dimension])).map((g) => g.id).sort(), [classified, dimension]);
+  const skipped = details.length - classified.length;
+  if (columns.length < 2) {
+    return (
+      <EmptyState
+        icon="chart"
+        title={columns.length ? `Só 1 aplicação tem ${label}` : `Nenhuma aplicação tem ${label}`}
+        action={<Link to="/banco" className="button button--secondary">Classificar questões no Banco</Link>}
+      >
+        O mapa compara o acerto de cada habilidade entre aplicações, então precisa de pelo menos duas com {label} nas questões.
+        {skipped > 0 && ` ${skipped} ${skipped === 1 ? "aplicação não tem" : "aplicações não têm"} questões classificadas.`}
+      </EmptyState>
+    );
+  }
   return (
     <div className="table-wrap">
+      {skipped > 0 && <p className="muted heatmap__note">{skipped} {skipped === 1 ? "aplicação ficou" : "aplicações ficaram"} de fora por não ter {label} nas questões.{classified.length > 8 ? ` Mostrando as 8 mais recentes de ${classified.length}.` : ""}</p>}
       <table className="heatmap">
         <caption className="sr-only">Percentual de acertos por {dimension === "skills" ? "habilidade" : "descritor"} e aplicação</caption>
         <thead>

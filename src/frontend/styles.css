@@ -261,6 +261,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 @media (max-width: 640px) { .plan-progress { flex-wrap: wrap; } .plan-progress .button { width: 100%; } }
 .missing-figure { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0; padding: 10px 12px; border: 1px solid var(--warning); border-radius: var(--radius-sm); background: var(--warning-bg); color: var(--text); font-size: 13px; line-height: 1.5; }
 .missing-figure .icon { flex: none; margin-top: 2px; color: var(--warning); }
+.heatmap__note { margin: 0 0 10px; font-size: 13px; }
 .field__error { color: var(--danger); font-size: 12.5px; font-weight: 600; }
 .row-list__button { width: 100%; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
 .plan-anchor { scroll-margin-top: 16px; border-radius: var(--radius); }
