@@ -11,6 +11,7 @@ import { documentsRouter } from "./routes/documents.routes.js";
 import { bnccRouter } from "./routes/bncc.routes.js";
 import { schoolsRouter } from "./routes/schools.routes.js";
 import { recoveryPlansRouter } from "./routes/recovery-plans.routes.js";
+import { AiServiceError } from "./services/recovery-plan.service.js";
 import { docsRouter } from "./docs/docs.routes.js";
 import { localAccessOnly } from "./middlewares/local-access.middleware.js";
 import { DocumentValidationError } from "./services/document-validation.service.js";
@@ -83,6 +84,11 @@ app.use((error: unknown, _req: express.Request, res: express.Response, _next: ex
 
   if (error instanceof DocumentValidationError || error instanceof multer.MulterError) {
     res.status(400).json({ error: error.message });
+    return;
+  }
+
+  if (error instanceof AiServiceError) {
+    res.status(error.status).json({ error: error.message, code: "AI_SERVICE" });
     return;
   }
 

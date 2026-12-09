@@ -60,6 +60,14 @@ async function skillDescriptions(focus: PlanFocus[]): Promise<Map<string, string
   return new Map(rows.map((row) => [String(row.code), String(row.description)]));
 }
 
+/** Falha da IA local, com o código HTTP que diz à tela o que fazer (503 parada, 504 demorou, 502 resposta ruim). */
+export class AiServiceError extends Error {
+  constructor(message: string, readonly status: 502 | 503 | 504, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "AiServiceError";
+  }
+}
+
 /** Pede ao Ollama atividades curtas para cada lacuna. O resultado é só uma sugestão: entra como pendente. */
 export async function suggestActivities(focus: PlanFocus[], descriptions: Map<string, string>, signal?: AbortSignal): Promise<PlanActivity[]> {
   const model = process.env.OLLAMA_MODEL;
@@ -101,19 +109,29 @@ export async function suggestActivities(focus: PlanFocus[], descriptions: Map<st
       ],
     }),
   }).catch((error: unknown) => {
-    if (error instanceof TypeError) throw new Error("Não foi possível conectar ao Ollama para gerar o plano.", { cause: error });
+    // Pedido cancelado por quem gerou (fechou a tela ou clicou em Cancelar): só repassa.
+    if (signal?.aborted) throw error;
+    if ((error as { name?: string } | null)?.name === "TimeoutError") {
+      throw new AiServiceError(`A IA local passou de ${Math.round(timeout / 60000)} min sem responder e o pedido foi interrompido. Tente de novo com menos lacunas.`, 504, { cause: error });
+    }
+    if (error instanceof TypeError) {
+      throw new AiServiceError("A IA local (Ollama) não está respondendo. Abra o Ollama neste computador e tente de novo.", 503, { cause: error });
+    }
     throw error;
   });
-  if (!response.ok) throw new Error("O Ollama não conseguiu gerar o plano agora.");
-  const result = await response.json() as { message?: { content?: string } };
+  if (response.status === 404) throw new AiServiceError(`O modelo ${model} não está instalado no Ollama. Instale com "ollama pull ${model}" e tente de novo.`, 503);
+  if (!response.ok) throw new AiServiceError(`A IA local não conseguiu gerar o plano agora (HTTP ${response.status}). Tente de novo em instantes.`, 502);
+  const result = await response.json().catch(() => {
+    throw new AiServiceError("O plano gerado veio incompleto. Tente novamente.", 502);
+  }) as { message?: { content?: string } };
   let parsed: unknown;
   try {
     parsed = JSON.parse(result.message?.content ?? "null");
   } catch {
-    throw new Error("O plano gerado veio incompleto. Tente novamente.");
+    throw new AiServiceError("O plano gerado veio incompleto. Tente novamente.", 502);
   }
   const activities = (parsed as { activities?: unknown } | null)?.activities;
-  if (!Array.isArray(activities)) throw new Error("O plano gerado veio incompleto. Tente novamente.");
+  if (!Array.isArray(activities)) throw new AiServiceError("O plano gerado veio incompleto. Tente novamente.", 502);
   // Corta excessos do modelo em vez de recusar o plano inteiro.
   const clipped = activities.map((activity) => Object.fromEntries(Object.entries(ACTIVITY_LIMITS).map(([key, max]) => {
     const value = (activity as Record<string, unknown> | null)?.[key];
@@ -122,7 +140,7 @@ export async function suggestActivities(focus: PlanFocus[], descriptions: Map<st
   try {
     return validateActivities(clipped);
   } catch {
-    throw new Error("O plano gerado veio incompleto. Tente novamente.");
+    throw new AiServiceError("O plano gerado veio incompleto. Tente novamente.", 502);
   }
 }
 

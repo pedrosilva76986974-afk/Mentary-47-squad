@@ -255,7 +255,7 @@ export const openApiDocument = {
             focus: { type: "array", minItems: 1, maxItems: 6, items: ref("PlanFocus") },
           },
         }),
-        responses: { 201: json(ref("RecoveryPlan"), "Criado"), ...errors(400, 500) },
+        responses: { 201: json(ref("RecoveryPlan"), "Criado"), ...errors(400, 500, 502, 503, 504) },
       },
     },
     "/recovery-plans/{id}": {
@@ -320,7 +320,10 @@ export const openApiDocument = {
       E413: json(ref("Error"), "Envio grande demais"),
       E422: json(ref("Error"), "Não foi possível processar o documento"),
       E429: json(ref("Error"), "Muitos envios ao mesmo tempo"),
-      E500: json(ref("Error"), "Erro interno (por exemplo, Ollama indisponível)"),
+      E500: json(ref("Error"), "Erro interno"),
+      E502: json(ref("Error"), "A IA local respondeu com erro ou com um plano incompleto"),
+      E503: json(ref("Error"), "A IA local (Ollama) não está respondendo ou o modelo não está instalado"),
+      E504: json(ref("Error"), "A IA local demorou demais e o pedido foi interrompido"),
     },
   },
 } as const;

@@ -97,6 +97,18 @@ export function RecoveryPlans() {
   const [plansError, setPlansError] = useState("");
   const [generating, setGenerating] = useState(false);
   const [generateError, setGenerateError] = useState("");
+  const [generateNotice, setGenerateNotice] = useState("");
+  const generation = useRef<AbortController | null>(null);
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    if (!generating) return;
+    const start = Date.now();
+    setElapsed(0);
+    const timer = window.setInterval(() => setElapsed(Math.floor((Date.now() - start) / 1000)), 1000);
+    return () => window.clearInterval(timer);
+  }, [generating]);
+  // Sair da tela cancela a geração no servidor (a rota para o pedido ao Ollama quando a conexão fecha).
+  useEffect(() => () => generation.current?.abort(), []);
   useEffect(() => {
     if (!current) return;
     const controller = new AbortController();
@@ -119,16 +131,27 @@ export function RecoveryPlans() {
 
   async function generate() {
     if (!current || generating) return;
+    const controller = new AbortController();
+    generation.current = controller;
     setGenerating(true);
     setGenerateError("");
+    setGenerateNotice("");
     try {
       const focus = gaps.filter((gap) => chosen.has(`${gap.kind}:${gap.id}`));
-      const plan = await send<Plan>("/recovery-plans", "POST", { schoolId: current.schoolId, classId: current.classId, title: `Plano de recomposição · ${names.class(current.classId)}`, focus });
+      const plan = await readApiResponse<Plan>(await fetch("/recovery-plans", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ schoolId: current.schoolId, classId: current.classId, title: `Plano de recomposição · ${names.class(current.classId)}`, focus }),
+        signal: controller.signal,
+      }));
       setPlans((list) => [plan, ...(list ?? [])]);
       updateQueue(plan);
+      setFocusPlan(plan.id);
     } catch (e) {
-      setGenerateError(errorText(e, "Não foi possível gerar o plano."));
+      if (controller.signal.aborted) setGenerateNotice("Geração cancelada. Nenhum plano foi criado.");
+      else setGenerateError(errorText(e, "Não foi possível gerar o plano."));
     } finally {
+      if (generation.current === controller) generation.current = null;
       setGenerating(false);
     }
   }
@@ -143,7 +166,7 @@ export function RecoveryPlans() {
         actions={classes.length > 1 && (
           <label className="field field--inline">
             <span>Turma</span>
-            <select value={currentKey} onChange={(event) => setSelectedClass(event.currentTarget.value)}>
+            <select value={currentKey} disabled={generating} onChange={(event) => setSelectedClass(event.currentTarget.value)}>
               {classes.map(([key, value]) => <option key={key} value={key}>{names.classLabel(value.schoolId, value.classId)}</option>)}
             </select>
           </label>
@@ -208,11 +231,21 @@ export function RecoveryPlans() {
                   })}
                 </ul>
                 <div className="plan-actions">
-                  <button type="button" className="button button--primary" disabled={!selectedCount || generating} onClick={() => void generate()}>
-                    {generating ? "Gerando plano…" : "Gerar plano com IA"}
-                  </button>
+                  {generating ? (
+                    <div className="plan-progress" role="status">
+                      <span className="plan-progress__spinner" aria-hidden="true" />
+                      <div className="plan-progress__text">
+                        <strong>Gerando o plano com a IA local… <span className="plan-progress__time">{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, "0")}</span></strong>
+                        <span>Costuma levar de 30 segundos a 2 minutos. Se sair desta tela, a geração é cancelada.</span>
+                      </div>
+                      <button type="button" className="button button--secondary" onClick={() => generation.current?.abort()}>Cancelar</button>
+                    </div>
+                  ) : (
+                    <button type="button" className="button button--primary" disabled={!selectedCount} onClick={() => void generate()}>Gerar plano com IA</button>
+                  )}
                 </div>
                 {generateError && <p className="feedback error" role="alert">{generateError}</p>}
+                {generateNotice && <p className="muted" role="status">{generateNotice}</p>}
               </>
             )}
           </Panel>

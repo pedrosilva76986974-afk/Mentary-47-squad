@@ -1,6 +1,44 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parsePlanReview, suggestActivities, validateActivities, validateFocus } from "../src/services/recovery-plan.service.js";
+import { AiServiceError, parsePlanReview, suggestActivities, validateActivities, validateFocus } from "../src/services/recovery-plan.service.js";
+
+test("each local AI failure says what happened, with its own status", async () => {
+  const previous = { fetch: globalThis.fetch, model: process.env.OLLAMA_MODEL };
+  process.env.OLLAMA_MODEL = "test-model";
+  const focus = [{ kind: "skill" as const, id: "EF09MA14", percentage: 30 }];
+  const expect = async (reply: () => Promise<Response>, status: number, message: RegExp) => {
+    globalThis.fetch = (async () => reply()) as unknown as typeof fetch;
+    await assert.rejects(suggestActivities(focus, new Map()), (error) => error instanceof AiServiceError && error.status === status && message.test(error.message));
+  };
+  try {
+    await expect(async () => { throw new TypeError("fetch failed"); }, 503, /não está respondendo/);
+    await expect(async () => { throw Object.assign(new Error("t"), { name: "TimeoutError" }); }, 504, /sem responder/);
+    await expect(async () => new Response("not found", { status: 404 }), 503, /não está instalado/);
+    await expect(async () => new Response("boom", { status: 500 }), 502, /HTTP 500/);
+    await expect(async () => new Response("<html>"), 502, /incompleto/);
+  } finally {
+    globalThis.fetch = previous.fetch;
+    if (previous.model === undefined) delete process.env.OLLAMA_MODEL;
+    else process.env.OLLAMA_MODEL = previous.model;
+  }
+});
+
+test("a cancelled generation is passed through, not reported as an AI failure", async () => {
+  const previous = { fetch: globalThis.fetch, model: process.env.OLLAMA_MODEL };
+  process.env.OLLAMA_MODEL = "test-model";
+  const controller = new AbortController();
+  globalThis.fetch = (async () => {
+    controller.abort();
+    throw new DOMException("aborted", "AbortError");
+  }) as unknown as typeof fetch;
+  try {
+    await assert.rejects(suggestActivities([{ kind: "skill", id: "X", percentage: 10 }], new Map(), controller.signal), (error) => !(error instanceof AiServiceError));
+  } finally {
+    globalThis.fetch = previous.fetch;
+    if (previous.model === undefined) delete process.env.OLLAMA_MODEL;
+    else process.env.OLLAMA_MODEL = previous.model;
+  }
+});
 
 test("a decision needs a reviewer, and rejecting also needs the reason", () => {
   const base = { expectedRevision: 1, reviewer: "Coordenação" };
