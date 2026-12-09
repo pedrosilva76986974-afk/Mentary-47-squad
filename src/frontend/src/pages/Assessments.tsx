@@ -10,10 +10,12 @@ import { AssessmentEditor } from "../components/AssessmentEditor.js";
 import { BrandIcon } from "../components/BrandIcon.js";
 import { newAssessmentInput } from "../utils/assessment-input.js";
 import type { AssessmentInput } from "../types/assessment.js";
+import { useRegistryNames } from "../lib/registry.js";
 
 const emptyFilters = { schoolId: "", classId: "", from: "", to: "" };
 
 export function Assessments() {
+  const names = useRegistryNames();
   const [initialDraft] = useState(takeAssessmentDraft);
   const [editor, setEditor] = useState<{
     initial: AssessmentInput;
@@ -45,7 +47,7 @@ export function Assessments() {
   const importInput = useRef<HTMLInputElement>(null);
   const importAttempt = useRef(0);
   const importDisclosure = useRef<HTMLDetailsElement>(null);
-  const schoolFilterInput = useRef<HTMLInputElement>(null);
+  const schoolFilterSelect = useRef<HTMLSelectElement>(null);
   const newAssessmentButton = useRef<HTMLButtonElement>(null);
   const resultsHeading = useRef<HTMLHeadingElement>(null);
   const focusResults = useRef(false);
@@ -125,6 +127,26 @@ export function Assessments() {
         pageSize: 20,
       }
     : data;
+  type Option = { value: string; label: string };
+  const filterOptions = (() => {
+    const schoolOptions: Option[] = names.tree.map((school) => ({ value: school.id, label: school.name }));
+    const classOptions: Option[] = names.tree
+      .filter((school) => !filters.schoolId || school.id === filters.schoolId)
+      .flatMap((school) => school.classes.map((item) => ({ value: item.id, label: `${item.name} · ${school.name}` })));
+    // Avaliações criadas no editor guardam o nome (não o código): também entram como opção.
+    for (const item of visibleData?.applications ?? []) {
+      if (!schoolOptions.some((option) => option.value === item.schoolId)) schoolOptions.push({ value: item.schoolId, label: names.school(item.schoolId) });
+      if (!filters.schoolId || item.schoolId === filters.schoolId) {
+        if (!classOptions.some((option) => option.value === item.classId)) classOptions.push({ value: item.classId, label: names.class(item.classId) });
+      }
+    }
+    for (const [key, list] of [["schoolId", schoolOptions], ["classId", classOptions]] as const) {
+      const current = filters[key];
+      if (current && !list.some((option) => option.value === current)) list.push({ value: current, label: key === "schoolId" ? names.school(current) : names.class(current) });
+    }
+    const byLabel = (a: Option, b: Option) => a.label.localeCompare(b.label, "pt-BR");
+    return { schoolId: schoolOptions.sort(byLabel), classId: classOptions.sort(byLabel) };
+  })();
   function toggleDemo() {
     importAttempt.current += 1;
     focusResults.current = false;
@@ -170,7 +192,7 @@ export function Assessments() {
     setFilters(emptyFilters);
     setPeriodError("");
     applyFilters("");
-    schoolFilterInput.current?.focus();
+    schoolFilterSelect.current?.focus();
   }
   function openApplication(id: string) {
     if (id === selectedId && detail) {
@@ -374,18 +396,36 @@ export function Assessments() {
         <form className="bank-filters assessment-filters" onSubmit={search}>
           {(
             [
-              ["schoolId", "Identificador da escola"],
-              ["classId", "Identificador da turma"],
+              ["schoolId", "Escola"],
+              ["classId", "Turma"],
               ["from", "Data inicial"],
               ["to", "Data final"],
             ] as const
-          ).map(([key, label]) => (
+          ).map(([key, label]) =>
+            key === "schoolId" || key === "classId" ? (
+              <label key={key}>
+                {label}
+                <select
+                  ref={key === "schoolId" ? schoolFilterSelect : undefined}
+                  value={filters[key]}
+                  onChange={({ currentTarget }) => {
+                    const value = currentTarget.value;
+                    setFilters((current) => ({ ...current, [key]: value, ...(key === "schoolId" ? { classId: "" } : {}) }));
+                  }}
+                >
+                  <option value="">{key === "schoolId" ? "Todas as escolas" : "Todas as turmas"}</option>
+                  {filterOptions[key].map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
             <label key={key}>
               {label}
               <input
-                ref={key === "schoolId" ? schoolFilterInput : undefined}
-                type={key === "from" || key === "to" ? "date" : "text"}
-                maxLength={key === "schoolId" || key === "classId" ? 200 : undefined}
+                type="date"
                 value={filters[key]}
                 aria-invalid={key === "to" && !!periodError ? true : undefined}
                 aria-describedby={key === "to" && periodError ? "assessment-period-error" : undefined}
@@ -396,7 +436,8 @@ export function Assessments() {
                 }}
               />
             </label>
-          ))}
+            ),
+          )}
           {periodError && (
             <p id="assessment-period-error" className="feedback error" role="alert">
               {periodError}
@@ -468,7 +509,7 @@ export function Assessments() {
                 >
                   <strong>{application.title}</strong>
                   <span>
-                    {application.classId} · {application.schoolId} ·{" "}
+                    {names.class(application.classId)} · {names.school(application.schoolId)} ·{" "}
                     {application.appliedAt.split("-").reverse().join("/")}
                   </span>
                   <span>{percent(application.summary.percentage)} de acertos</span>

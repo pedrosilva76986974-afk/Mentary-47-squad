@@ -3,6 +3,7 @@ import { PageHeader, Panel, StatCard, percent, performanceTone } from "../compon
 import { QuestionIllustrations } from "../components/QuestionIllustrations.js";
 import { readApiResponse } from "../utils/api-response.js";
 import type { QuestionIllustration } from "../utils/question-illustrations.js";
+import { useRegistryNames } from "../lib/registry.js";
 
 type AssessmentOption = { id: string; title: string; schoolId: string; classId: string; appliedAt: string };
 type StudentOption = { id: string; name: string; schoolName: string; className: string; schoolId: string; classId: string };
@@ -14,6 +15,7 @@ type StudentAssessment = { assessment: AssessmentOption; questions: Question[]; 
 const GAP_LIMIT = 60;
 
 export function StudentPractice() {
+  const names = useRegistryNames();
   const [assessments, setAssessments] = useState<AssessmentOption[]>([]);
   const [students, setStudents] = useState<StudentOption[]>([]);
   const [studentSearch, setStudentSearch] = useState("");
@@ -116,7 +118,7 @@ export function StudentPractice() {
       )}
 
       {exam && !result && question && (
-        <Panel title={exam.assessment.title} description={`${exam.assessment.schoolId} · ${exam.assessment.classId} · Questão ${current + 1} de ${exam.questions.length}`}>
+        <Panel title={exam.assessment.title} description={`${names.class(exam.assessment.classId)} · ${names.school(exam.assessment.schoolId)} · Questão ${current + 1} de ${exam.questions.length}`}>
           <div className="student-practice__progress" role="progressbar" aria-label="Progresso da avaliação" aria-valuemin={0} aria-valuemax={exam.questions.length} aria-valuenow={current + 1}><span style={{ width: `${(current + 1) / exam.questions.length * 100}%` }} /></div>
           <article className="student-practice__question">
             <p>{question.prompt}</p>

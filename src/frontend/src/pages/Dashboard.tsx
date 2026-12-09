@@ -3,6 +3,7 @@ import { Icon } from "../components/Icon.js";
 import { Alert, Badge, BarList, EmptyState, PageHeader, Panel, Skeleton, StatCard, TrendChart, percent } from "../components/ui.js";
 import { errorText, getJson } from "../lib/api.js";
 import { GAP_THRESHOLD, aggregate, formatDate, mergeGroups, useAssessmentData } from "../lib/assessments.js";
+import { useRegistryNames } from "../lib/registry.js";
 import { useDocumentHistory } from "../lib/document-history.js";
 import { Link } from "../lib/router.js";
 
@@ -23,6 +24,7 @@ export function Dashboard() {
   const history = useDocumentHistory();
   const bank = useBankTotal();
   const { applications, details, error } = useAssessmentData(true);
+  const names = useRegistryNames();
 
   const docs = useMemo(
     () => ({
@@ -134,7 +136,7 @@ export function Dashboard() {
           <ul className="timeline">
             {[
               ...history.map((item) => ({ key: `d-${item.id}`, date: item.updatedAt, icon: "file" as const, text: `${item.fileName} — ${item.questionCount} questão(ões) extraída(s)`, to: `/revisao?review=${encodeURIComponent(item.id)}` })),
-              ...(applications ?? []).map((item) => ({ key: `a-${item.id}`, date: item.appliedAt, icon: "assessment" as const, text: `${item.title} — turma ${item.classId}, ${percent(item.summary.percentage)} de acertos`, to: `/avaliacoes?id=${encodeURIComponent(item.id)}` })),
+              ...(applications ?? []).map((item) => ({ key: `a-${item.id}`, date: item.appliedAt, icon: "assessment" as const, text: `${item.title} — ${names.classLabel(item.schoolId, item.classId)}, ${percent(item.summary.percentage)} de acertos`, to: `/avaliacoes?id=${encodeURIComponent(item.id)}` })),
             ]
               .sort((a, b) => b.date.localeCompare(a.date))
               .slice(0, 8)

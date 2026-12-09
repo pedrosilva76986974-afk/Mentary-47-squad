@@ -3,6 +3,7 @@ import { Alert, Badge, EmptyState, PageHeader, Panel, Skeleton, percent } from "
 import { errorText, getJson } from "../lib/api.js";
 import { GAP_THRESHOLD, classKey, mergeGroups, useAssessmentData } from "../lib/assessments.js";
 import { Link } from "../lib/router.js";
+import { useRegistryNames } from "../lib/registry.js";
 import { readApiResponse } from "../utils/api-response.js";
 
 type Focus = { kind: "skill" | "descriptor" | "question"; id: string; percentage: number };
@@ -22,11 +23,12 @@ async function send<T>(path: string, method: string, body: unknown): Promise<T> 
 
 export function RecoveryPlans() {
   const { details, error, retry } = useAssessmentData(true);
+  const names = useRegistryNames();
   const classes = useMemo(() => {
     const map = new Map<string, { schoolId: string; classId: string }>();
     for (const detail of details ?? []) map.set(classKey(detail), { schoolId: detail.schoolId, classId: detail.classId });
-    return [...map.entries()].sort((a, b) => a[1].classId.localeCompare(b[1].classId, "pt-BR"));
-  }, [details]);
+    return [...map.entries()].sort((a, b) => names.classLabel(a[1].schoolId, a[1].classId).localeCompare(names.classLabel(b[1].schoolId, b[1].classId), "pt-BR"));
+  }, [details, names]);
   const [selectedClass, setSelectedClass] = useState("");
   const current = classes.find(([key]) => key === selectedClass)?.[1] ?? classes[0]?.[1];
   const currentKey = current ? classKey(current) : "";
@@ -71,7 +73,7 @@ export function RecoveryPlans() {
     setGenerateError("");
     try {
       const focus = gaps.filter((gap) => chosen.has(`${gap.kind}:${gap.id}`));
-      const plan = await send<Plan>("/recovery-plans", "POST", { schoolId: current.schoolId, classId: current.classId, focus });
+      const plan = await send<Plan>("/recovery-plans", "POST", { schoolId: current.schoolId, classId: current.classId, title: `Plano de recomposição · ${names.class(current.classId)}`, focus });
       setPlans((list) => [plan, ...(list ?? [])]);
     } catch (e) {
       setGenerateError(errorText(e, "Não foi possível gerar o plano."));
@@ -91,7 +93,7 @@ export function RecoveryPlans() {
           <label className="field field--inline">
             <span>Turma</span>
             <select value={currentKey} onChange={(event) => setSelectedClass(event.currentTarget.value)}>
-              {classes.map(([key, value]) => <option key={key} value={key}>Turma {value.classId} · Escola {value.schoolId}</option>)}
+              {classes.map(([key, value]) => <option key={key} value={key}>{names.classLabel(value.schoolId, value.classId)}</option>)}
             </select>
           </label>
         )}
@@ -159,6 +161,7 @@ export function RecoveryPlans() {
 }
 
 function PlanCard({ plan, onChange }: { plan: Plan; onChange: (plan: Plan) => void }) {
+  const names = useRegistryNames();
   const [activities, setActivities] = useState(plan.activities);
   const [reviewer, setReviewer] = useState(plan.reviewer ?? "");
   const [note, setNote] = useState(plan.reviewNote ?? "");
@@ -192,7 +195,7 @@ function PlanCard({ plan, onChange }: { plan: Plan; onChange: (plan: Plan) => vo
   return (
     <Panel
       className="plan-card"
-      title={plan.title}
+      title={names.text(plan.title)}
       description={`Criado em ${new Date(plan.createdAt).toLocaleString("pt-BR")}${plan.reviewedAt && plan.reviewer ? ` · ${statusLabel[plan.status]} por ${plan.reviewer} em ${new Date(plan.reviewedAt).toLocaleString("pt-BR")}` : ""}`}
       actions={<Badge tone={statusTone[plan.status]}>{statusLabel[plan.status]}</Badge>}
     >

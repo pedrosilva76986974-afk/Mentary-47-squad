@@ -10,6 +10,7 @@ import {
 } from "../utils/assessment-dashboard.js";
 import { AssessmentAlerts, AssessmentHistory } from "./AssessmentInsights.js";
 import { BrandIcon } from "./BrandIcon.js";
+import { useRegistryNames } from "../lib/registry.js";
 
 function AssessmentResultTable({
   title,
@@ -113,6 +114,7 @@ export function AssessmentDashboard({
   comparisonFull: boolean;
 }) {
   const [view, setView] = useState<View>("overview");
+  const names = useRegistryNames();
   const settings = useDashboardSettings(detail.schoolId, demo);
   const threshold = settings.effective.attentionThreshold;
   const [focusQuestion, setFocusQuestion] = useState<string | null>(null);
@@ -168,7 +170,7 @@ export function AssessmentDashboard({
             {detail.title}
           </h2>
           <p>
-            {detail.classId} · {detail.schoolId} · {detail.appliedAt.split("-").reverse().join("/")}
+            {names.class(detail.classId)} · {names.school(detail.schoolId)} · {detail.appliedAt.split("-").reverse().join("/")}
           </p>
         </div>
         <div className="dashboard-actions">
@@ -488,6 +490,7 @@ export function AssessmentComparison({
   applications: AssessmentDetail[];
   onClear: () => void;
 }) {
+  const names = useRegistryNames();
   if (!applications.length) return null;
   const first = applications[0]!;
   const second = applications[1];
@@ -519,7 +522,7 @@ export function AssessmentComparison({
           <AssessmentResultTable
             title="Resultados lado a lado"
             rows={applications.map((item) => ({
-              id: `${item.title} · ${item.classId} · ${item.appliedAt}`,
+              id: `${item.title} · ${names.class(item.classId)} · ${item.appliedAt}`,
               ...item.results.summary,
             }))}
           />

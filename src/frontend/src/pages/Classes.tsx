@@ -2,12 +2,14 @@ import { useMemo, useState } from "react";
 import { Alert, BarList, EmptyState, Panel, Skeleton, StatCard, percent, performanceTone } from "../components/ui.js";
 import { aggregate, classKey, formatDate, mergeGroups, useAssessmentData, type Application } from "../lib/assessments.js";
 import { Link } from "../lib/router.js";
+import { useRegistryNames } from "../lib/registry.js";
 
 type ClassGroup = { key: string; schoolId: string; classId: string; applications: Application[] };
 
 export function Classes() {
   const { applications, details, error, truncated, retry } = useAssessmentData(true);
   const [selected, setSelected] = useState("");
+  const names = useRegistryNames();
 
   const classes = useMemo<ClassGroup[]>(() => {
     const map = new Map<string, ClassGroup>();
@@ -55,8 +57,8 @@ export function Classes() {
                   <li key={item.key} role="option" aria-selected={active}>
                     <button type="button" className={`select-list__item${active ? " is-active" : ""}`} onClick={() => setSelected(item.key)}>
                       <span>
-                        <strong>Turma {item.classId}</strong>
-                        <small>Escola {item.schoolId} · {item.applications.length} aplicação(ões)</small>
+                        <strong>{names.class(item.classId)}</strong>
+                        <small>{names.school(item.schoolId)} · {item.applications.length} aplicação(ões)</small>
                       </span>
                       <span className={`pill pill--${performanceTone(summary.percentage)}`}>{percent(summary.percentage)}</span>
                     </button>

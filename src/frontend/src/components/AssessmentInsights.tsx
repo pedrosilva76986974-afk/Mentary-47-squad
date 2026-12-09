@@ -8,6 +8,7 @@ import {
 } from "../utils/assessment-alerts.js";
 import { readApiResponse } from "../utils/api-response.js";
 import { formatPercentage } from "../utils/assessment-dashboard.js";
+import { useRegistryNames } from "../lib/registry.js";
 
 export function AssessmentAlerts({
   detail,
@@ -139,6 +140,7 @@ export function AssessmentHistory({
   demo: boolean;
   onOpen: (id: string) => void;
 }) {
+  const names = useRegistryNames();
   const [timeline, setTimeline] = useState<AssessmentTimeline | null>(null);
   const [revisions, setRevisions] = useState<
     Array<{ revision: number; reason: string; createdAt: string; summary: { percentage: number } }>
@@ -180,7 +182,7 @@ export function AssessmentHistory({
         Histórico da turma
       </h3>
       <p>
-        {detail.classId} · {detail.schoolId}. As versões de uma mesma aplicação não são contadas
+        {names.class(detail.classId)} · {names.school(detail.schoolId)}. As versões de uma mesma aplicação não são contadas
         como novas aplicações.
       </p>
       {demo ? (
