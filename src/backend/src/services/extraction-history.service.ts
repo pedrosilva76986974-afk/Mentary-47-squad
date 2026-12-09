@@ -23,7 +23,10 @@ export function parseExtractionFilters(query: Record<string, unknown>) {
     pageSize > 50
   )
     throw new DocumentValidationError("Paginação inválida: use até 50 extrações por página.");
-  return { state, q: ((query.q ?? "") as string).trim(), page, pageSize };
+  const review = query.review ?? "all";
+  if (review !== "all" && review !== "pending" && review !== "done")
+    throw new DocumentValidationError("Situação inválida: use all, pending ou done.");
+  return { state, q: ((query.q ?? "") as string).trim(), page, pageSize, review };
 }
 type ExtractionEntry = {
   id: string;
@@ -39,13 +42,17 @@ type ExtractionEntry = {
 };
 
 export async function listExtractions(query: Record<string, unknown>) {
-  const { state, q, page, pageSize } = parseExtractionFilters(query);
+  const { state, q, page, pageSize, review: filter } = parseExtractionFilters(query);
   if (isDatabaseConfigured()) {
     await initializeDatabase();
     const client = await getDatabasePool().connect();
     try {
       await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
-      const where = `WHERE deleted_at IS ${state === "active" ? "NULL" : "NOT NULL"} AND (strpos(lower(coalesce(origin->>'fileName','')),lower($1))>0 OR strpos(document_id::text,lower($1))>0)`;
+      const where = `WHERE deleted_at IS ${state === "active" ? "NULL" : "NOT NULL"} AND (strpos(lower(coalesce(origin->>'fileName','')),lower($1))>0 OR strpos(document_id::text,lower($1))>0)${
+        filter === "all"
+          ? ""
+          : ` AND ${filter === "pending" ? "" : "NOT "}EXISTS (SELECT 1 FROM extrator.review_questions pq WHERE pq.document_id=review_documents.document_id AND pq.status='pending_review')`
+      }`;
       const total = Number(
         (await client.query(`SELECT count(*) FROM extrator.review_documents ${where}`, [q])).rows[0]
           .count,
@@ -134,6 +141,7 @@ export async function listExtractions(query: Record<string, unknown>) {
       const count = (status: string) =>
         review.questions.filter((question: { status: string }) => question.status === status)
           .length;
+      if (filter !== "all" && (count("pending_review") > 0) !== (filter === "pending")) continue;
       entries.push({
         id: review.documentId,
         fileName: review.origin.fileName,

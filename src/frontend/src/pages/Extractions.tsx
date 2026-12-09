@@ -6,6 +6,7 @@ import { BrandIcon } from "../components/BrandIcon.js";
 import { readApiResponse } from "../utils/api-response.js";
 import { notifyQuestionBankChanged, subscribeToBankUpdates } from "../utils/bank-updates.js";
 
+type ReviewFilter = "all" | "pending" | "done";
 type Entry = {
   id: string;
   fileName: string;
@@ -32,6 +33,10 @@ export function Extractions() {
   );
   const [query, setQuery] = useState(() => new URLSearchParams(window.location.search).get("q") ?? "");
   const [draft, setDraft] = useState(query);
+  const [review, setReview] = useState<ReviewFilter>(() => {
+    const value = new URLSearchParams(window.location.search).get("situacao");
+    return value === "pendentes" ? "pending" : value === "revisadas" ? "done" : "all";
+  });
   const [page, setPage] = useState(1);
   const [attempt, setAttempt] = useState(0);
   const [data, setData] = useState<Page | null>(null);
@@ -57,7 +62,7 @@ export function Extractions() {
     setLoading(true);
     setError("");
     void fetch(
-      `/documents?${new URLSearchParams({ state, q: query, page: String(page), pageSize: "20" })}`,
+      `/documents?${new URLSearchParams({ state, q: query, page: String(page), pageSize: "20", ...(state === "active" && review !== "all" ? { review } : {}) })}`,
       { signal: controller.signal, cache: "no-store" },
     )
       .then((response) => readApiResponse<Page>(response))
@@ -76,12 +81,22 @@ export function Extractions() {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [state, query, page, attempt]);
+  }, [state, query, page, attempt, review]);
   function applySearch(value: string) {
     if (value !== query) setData(null);
     setQuery(value);
     setPage(1);
     setAttempt((value) => value + 1);
+  }
+  function changeReview(value: ReviewFilter) {
+    setReview(value);
+    setPage(1);
+    setData(null);
+    const params = new URLSearchParams(window.location.search);
+    if (value === "all") params.delete("situacao");
+    else params.set("situacao", value === "pending" ? "pendentes" : "revisadas");
+    const next = params.toString();
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}${next ? `?${next}` : ""}`);
   }
   function search(event: FormEvent) {
     event.preventDefault();
@@ -166,6 +181,19 @@ export function Extractions() {
               />
             </span>
           </label>
+          {state === "active" && (
+            <label className="extraction-search__status">
+              Situação
+              <select
+                value={review}
+                onChange={({ currentTarget }) => changeReview(currentTarget.value as ReviewFilter)}
+              >
+                <option value="all">Todas</option>
+                <option value="pending">Com questões a revisar</option>
+                <option value="done">Já revisadas</option>
+              </select>
+            </label>
+          )}
           <div className="bank-actions">
             <button type="submit" className="button button--primary">Pesquisar</button>
             <button
@@ -211,6 +239,7 @@ export function Extractions() {
             <>
               {data.total === 1 ? "1 extração encontrada" : `${data.total} extrações encontradas`}
               {query && ` para “${query}”`}
+              {state === "active" && review !== "all" && (review === "pending" ? " com questões a revisar" : " já revisadas")}
             </>
           )}
         </p>
@@ -224,18 +253,23 @@ export function Extractions() {
         {data && !data.extractions.length && !loading && !error && (
           <div className="dashboard-empty">
             <h2>
-              {query ? "Nenhuma extração para esta busca" : state === "deleted" ? "Lixeira vazia" : "Não há extrações"}
+              {query ? "Nenhuma extração para esta busca" : state === "deleted" ? "Lixeira vazia" : review === "pending" ? "Nada esperando revisão" : review === "done" ? "Nenhuma extração revisada ainda" : "Não há extrações"}
             </h2>
             <p>
               {query
                 ? "Experimente outro nome."
                 : state === "deleted"
                   ? "As extrações excluídas aparecerão aqui enquanto estiverem disponíveis."
-                  : "Envie um documento para iniciar a primeira revisão."}
+                  : review === "pending"
+                    ? "Todas as questões extraídas já foram aprovadas ou rejeitadas."
+                    : review === "done"
+                      ? "Quando todas as questões de um documento forem revisadas, ele aparece aqui."
+                      : "Envie um documento para iniciar a primeira revisão."}
             </p>
             <div className="empty-actions">
               {query && <button type="button" className="button button--secondary" onClick={clearSearch}>Limpar busca</button>}
-              {!query && state === "active" && (
+              {review !== "all" && state === "active" && <button type="button" className="button button--secondary" onClick={() => changeReview("all")}>Ver todas</button>}
+              {!query && state === "active" && review === "all" && (
                 <Link className="button button--primary" to="/extrator">Importar documento</Link>
               )}
             </div>

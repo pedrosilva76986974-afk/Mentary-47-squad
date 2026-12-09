@@ -68,8 +68,9 @@ export function Workspace() {
 
   const title = titles[path] ?? "Página não encontrada";
   useEffect(() => {
-    if (path !== "/extrator" && path !== "/revisao") document.title = `${title} | Mentary`;
-  }, [path, title]);
+    // Com o extrator ativo (upload ou uma revisão aberta), o próprio App define o título.
+    if (path !== "/extrator" && !(path === "/revisao" && reviewId)) document.title = `${title} | Mentary`;
+  }, [path, title, reviewId]);
 
   const extractorMode = path === "/extrator" ? "upload" : path === "/revisao" && reviewId ? "review" : null;
   const page = pages[path];

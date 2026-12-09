@@ -112,7 +112,7 @@ export function Dashboard() {
         </Panel>
         <Panel title="O que fazer agora">
           <ul className="quick-actions">
-            {!!pendingQuestions && <li><Link to="/revisao"><Icon name="review" /> <span>Revisar {count(pendingQuestions, "questão", "questões")}</span><Badge tone="warning">{count(work.reviews?.pending.documents, "doc.", "docs.")}</Badge><Icon name="arrow" size={16} /></Link></li>}
+            {!!pendingQuestions && <li><Link to="/revisao?situacao=pendentes"><Icon name="review" /> <span>Revisar {count(pendingQuestions, "questão", "questões")}</span><Badge tone="warning">{count(work.reviews?.pending.documents, "doc.", "docs.")}</Badge><Icon name="arrow" size={16} /></Link></li>}
             {!!pendingPlans && <li><Link to={pendingPlans === 1 ? `/planos?plano=${encodeURIComponent(work.plans![0].id)}` : "/planos"}><Icon name="gap" /> <span>Aprovar {count(pendingPlans, "plano", "planos")} de recomposição</span><Icon name="arrow" size={16} /></Link></li>}
             {!!attention.length && <li><Link to="/lacunas"><Icon name="chart" /> <span>Ver {count(attention.length, "habilidade", "habilidades")} abaixo de {GAP_THRESHOLD}%</span><Icon name="arrow" size={16} /></Link></li>}
             <li><Link to="/extrator"><Icon name="upload" /> <span>Importar prova ou lista</span><Icon name="arrow" size={16} /></Link></li>
@@ -122,7 +122,7 @@ export function Dashboard() {
       </div>
 
       <div className="grid grid--2">
-        <Panel title="Questões aguardando revisão" actions={<Link to="/revisao" className="link">Ver todas</Link>}>
+        <Panel title="Questões aguardando revisão" actions={<Link to="/revisao?situacao=pendentes" className="link">Ver todas</Link>}>
           {!work.reviews ? (
             work.error ? <p className="muted">Não foi possível consultar as revisões.</p> : <Skeleton lines={4} />
           ) : work.reviews.items.length === 0 ? (

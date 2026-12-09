@@ -124,8 +124,11 @@ test("history rejects malformed filters and treats wildcard characters as litera
     q: "100%_",
     page: 1,
     pageSize: 20,
+    review: "all",
   });
+  assert.equal(parseExtractionFilters({ review: "pending" }).review, "pending");
   for (const query of [
+    { review: "todas" },
     { page: "0" },
     { page: 1 },
     { pageSize: "51" },
