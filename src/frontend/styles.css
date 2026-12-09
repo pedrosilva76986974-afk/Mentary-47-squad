@@ -1,3 +1,6 @@
+/* Fontes servidas pelo próprio Mentary (public/assets/fonts): sem depender do Google nem de internet. */
+@font-face { font-family: "Montserrat"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("/assets/fonts/montserrat-latin.woff2") format("woff2"); }
+@font-face { font-family: "ADLaM Display"; font-style: normal; font-weight: 400; font-display: swap; src: url("/assets/fonts/adlam-display-latin.woff2") format("woff2"); }
 /* ==========================================================================
    Mentary — design system
    Dark purple surface from mentary.com.br: glass cards, Mentary blue primary,

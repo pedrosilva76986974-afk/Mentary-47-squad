@@ -20,12 +20,12 @@ import { DocumentProcessingError } from "./services/document-processing-error.js
 const app = express();
 const frontendPath = resolve(dirname(fileURLToPath(import.meta.url)), "../public");
 
-// Política de conteúdo: scripts só do próprio Mentary; fontes do Google; nada de plugins ou iframes.
+// Política de conteúdo: tudo do próprio Mentary (fontes inclusive, em /assets/fonts); nada de plugins ou iframes.
 const contentSecurityPolicy = [
   "default-src 'self'",
   "script-src 'self'",
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src 'self' data: https://fonts.gstatic.com",
+  "style-src 'self' 'unsafe-inline'",
+  "font-src 'self' data:",
   "img-src 'self' data: blob:",
   "connect-src 'self'",
   "object-src 'none'",
