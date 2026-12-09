@@ -182,6 +182,7 @@ export const openApiDocument = {
       parameters: [path("id", "Identificador da avaliação.")],
       get: {
         tags: ["Avaliações"], summary: "Obter questões para um estudante matriculado sem revelar o gabarito",
+        description: "Antes do envio, não traz gabarito nem respostas. Depois do envio, traz `result` (com o gabarito de cada questão) e `answers` (alternativa marcada por questão).",
         parameters: [query("studentId", "Identificador do estudante cadastrado na avaliação.")],
         responses: { 200: json(anyObject), ...errors(400, 404) },
       },

@@ -363,6 +363,17 @@ details > summary { cursor: pointer; }
 @media (hover: none) and (pointer: coarse) { .mobile-camera-option { display: grid; gap: 13px; padding: 14px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: linear-gradient(145deg, rgba(46, 191, 232, 0.09), var(--surface)); box-shadow: var(--shadow-sm); } }
 .file-details { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
 .student-practice__student-search { display: grid; gap: 6px; color: var(--text-2); font-size: 13px; font-weight: 600; }
+.student-practice__review { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
+.student-practice__review li { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
+.student-practice__review li.is-blank { border-color: var(--warning, #f5b544); }
+.student-practice__review-number { font-weight: 700; color: var(--text); white-space: nowrap; }
+.student-practice__review-prompt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: 13px; }
+.student-practice__review strong { white-space: nowrap; font-size: 13px; }
+.student-practice__review li.is-blank strong { color: var(--warning, #f5b544); }
+@media (max-width: 640px) { .student-practice__review li { grid-template-columns: 1fr auto; } .student-practice__review-prompt { grid-column: 1 / -1; grid-row: 2; } }
+.student-practice__footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 12px; }
+.student-practice__footer p { margin: 0; flex: 1; }
+.student-practice__answer { display: block; margin-top: 2px; color: var(--text-3); font-size: 12.5px; }
 .student-practice__pickers { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
 .student-practice__student-search select { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-2); }
 .app-shell--student .sidebar { display: none; }

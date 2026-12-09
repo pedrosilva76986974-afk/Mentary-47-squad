@@ -289,13 +289,17 @@ test("real PostgreSQL migrations, round trip, rollback and export", {
       assert.equal(opened.body.submitted, false);
       assert.equal(opened.body.questions.length, payload.questions.length);
       assert.equal("answerKey" in opened.body.questions[0], false);
+      assert.equal("answers" in opened.body, false, "Chosen answers only come back after submission");
       const answers = Object.fromEntries(payload.questions.map((question) => [question.id, question.answerKey]));
       const submitted = await request(app).post(url).send({ studentId, answers }).expect(200);
       assert.equal(submitted.body.result.summary.correct, payload.questions.length);
       assert.equal(submitted.body.result.summary.percentage, 100);
+      assert.deepEqual(submitted.body.answers, answers);
       const reopened = await request(app).get(url).query({ studentId }).expect(200);
       assert.equal(reopened.body.submitted, true);
       assert.equal(reopened.body.result.summary.percentage, 100);
+      assert.deepEqual(reopened.body.answers, answers);
+      assert.equal(reopened.body.result.questions[0].answerKey, payload.questions[0]!.answerKey);
       await request(app).post(url).send({ studentId, answers }).expect(409);
       const dashboard = await request(app).get(`/assessments/${created.body.id}`).expect(200);
       assert.equal(dashboard.body.results.students.find((student: { id: string }) => student.id === studentId).correct, payload.questions.length);

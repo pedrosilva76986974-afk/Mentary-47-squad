@@ -18,6 +18,11 @@ function studentResult(input: AssessmentInput, studentId: string): StudentSummar
   return { summary: calculated.summary, skills: calculated.skills, descriptors: calculated.descriptors, questions: calculated.questions };
 }
 
+/** Alternativas marcadas pelo estudante, devolvidas só depois do envio (junto com o gabarito do resultado). */
+function chosenAnswers(student: AssessmentInput["students"][number]): Record<string, string> {
+  return Object.fromEntries(Object.entries(student.answers).flatMap(([id, item]) => (item?.answer ? [[id, item.answer]] : [])));
+}
+
 function validateStudentId(value: unknown): string {
   if (typeof value !== "string" || !value.trim() || value.length > 200) invalid("Informe seu identificador cadastrado na turma.");
   return value.trim();
@@ -51,6 +56,7 @@ export async function getStudentAssessment(id: string, studentIdInput: unknown) 
     questions: publicQuestions(input),
     submitted: Boolean(submission) || alreadyAnswered,
     ...(submission ? { submittedAt: submission.submittedAt, result: submission.result as StudentSummary } : alreadyAnswered ? { result: studentResult(input, student.id) } : {}),
+    ...(submission || alreadyAnswered ? { answers: chosenAnswers(student) } : {}),
   };
 }
 
@@ -108,7 +114,7 @@ export async function submitStudentAssessment(id: string, studentIdInput: unknow
       [id, student.id, JSON.stringify(normalized), JSON.stringify(personalResult)],
     );
     await client.query("COMMIT");
-    return { assessment: { id, title: row.title, schoolId: row.schoolId, classId: row.classId, appliedAt: row.appliedAt }, submitted: true, result: personalResult };
+    return { assessment: { id, title: row.title, schoolId: row.schoolId, classId: row.classId, appliedAt: row.appliedAt }, submitted: true, result: personalResult, answers: chosenAnswers({ ...student, answers: normalized }) };
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
