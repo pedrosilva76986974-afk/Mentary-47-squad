@@ -385,11 +385,6 @@ details > summary { cursor: pointer; }
 .student-practice__answer { display: block; margin-top: 2px; color: var(--text-3); font-size: 12.5px; }
 .student-practice__pickers { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
 .student-practice__student-search select { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-2); }
-.app-shell--student .sidebar { display: none; }
-.app-shell--student .app-main { margin-left: 0; }
-.app-shell--student .icon-button.topbar__menu, .app-shell--student .sidebar-backdrop { display: none; }
-.app-shell--student .content { max-width: 920px; margin: 0 auto; }
-.topbar__logo { height: 24px; width: auto; }
 .student-practice__student-search input { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-2); }
 .student-practice__suggestions, .student-practice__assignments { display: grid; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
 .student-practice__suggestions button { width: 100%; display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); text-align: left; cursor: pointer; }

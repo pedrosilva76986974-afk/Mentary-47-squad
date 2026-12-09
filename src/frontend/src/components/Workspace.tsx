@@ -76,7 +76,7 @@ export function Workspace() {
   const page = pages[path];
 
   return (
-    <Layout path={path} title={title} student={path === "/praticar"}>
+    <Layout path={path} title={title}>
       {/* The extractor stays mounted so an upload in progress and unsaved edits survive navigation. */}
       <div hidden={!extractorMode}>
         <App

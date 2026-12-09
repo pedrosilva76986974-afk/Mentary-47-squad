@@ -60,8 +60,7 @@ function ApiStatus() {
   );
 }
 
-/** `student` esconde a navegação da equipe: o aluno só vê a própria atividade. */
-export function Layout({ path, title, student = false, children }: { path: string; title: string; student?: boolean; children: ReactNode }) {
+export function Layout({ path, title, children }: { path: string; title: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [path]);
   useEffect(() => {
@@ -72,9 +71,9 @@ export function Layout({ path, title, student = false, children }: { path: strin
   }, [open]);
 
   return (
-    <div className={`app-shell${open ? " is-nav-open" : ""}${student ? " app-shell--student" : ""}`}>
+    <div className={`app-shell${open ? " is-nav-open" : ""}`}>
       <a className="skip-link" href="#conteudo">Pular para o conteúdo</a>
-      <aside className="sidebar" aria-label="Menu principal" hidden={student}>
+      <aside className="sidebar" aria-label="Menu principal">
         <div className="sidebar__brand">
           <Link to="/" aria-label="Mentary — Dashboard">
             <img src="/assets/mentary-logo.png" alt="Mentary" />
@@ -114,7 +113,6 @@ export function Layout({ path, title, student = false, children }: { path: strin
           <button type="button" className="icon-button topbar__menu" aria-label="Abrir menu" aria-expanded={open} onClick={() => setOpen(true)}>
             <Icon name="menu" />
           </button>
-          {student && <img className="topbar__logo" src="/assets/mentary-logo.png" alt="Mentary" />}
           <p className="topbar__title">{title}</p>
           <div className="topbar__end">
             <ApiStatus />
