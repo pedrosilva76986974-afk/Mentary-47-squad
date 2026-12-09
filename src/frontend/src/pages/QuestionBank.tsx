@@ -5,6 +5,7 @@ import { setAssessmentDraft } from "../utils/assessment-draft.js";
 import { subscribeToBankUpdates } from "../utils/bank-updates.js";
 import { Link, navigate } from "../lib/router.js";
 import { QuestionIllustrations } from "../components/QuestionIllustrations.js";
+import { MissingFigureNotice } from "../components/MissingFigureNotice.js";
 import { questionIllustrations } from "../utils/question-illustrations.js";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { PageHeader } from "../components/ui.js";
@@ -268,6 +269,7 @@ export function QuestionBank() {
               </p>
               <p className="question-text">{question.prompt}</p>
               <QuestionIllustrations figures={questionIllustrations(question.sources)} imageClassName="bank-visual" />
+              <MissingFigureNotice prompt={question.prompt} figureCount={questionIllustrations(question.sources).length} audience="team" />
               <ul className="question-alternatives">
                 {question.alternatives.map((a, i) => (
                   <li key={i}>

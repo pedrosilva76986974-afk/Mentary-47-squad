@@ -5,6 +5,7 @@ import { readApiResponse } from "../utils/api-response.js";
 import type { QuestionIllustration } from "../utils/question-illustrations.js";
 import { useRegistryNames } from "../lib/registry.js";
 import { ConfirmDialog } from "../components/ConfirmDialog.js";
+import { MissingFigureNotice } from "../components/MissingFigureNotice.js";
 
 /** Respostas em andamento ficam nesta aba: recarregar a página não apaga o que o aluno já marcou. */
 const draftKey = (assessmentId: string, student: string) => `mentary:pratica:${assessmentId}:${student}`;
@@ -215,6 +216,7 @@ export function StudentPractice() {
           <article className="student-practice__question">
             <p>{question.prompt}</p>
             <QuestionIllustrations figures={figures} imageClassName="student-practice__image" />
+            <MissingFigureNotice prompt={question.prompt} figureCount={figures.length} audience="student" />
             <fieldset className="student-practice__choices"><legend className="sr-only">Escolha uma alternativa</legend>
               {question.alternatives.map((option) => <label key={option.label} className={answers[question.id] === option.label ? "is-selected" : ""}><input type="radio" name={`answer-${question.id}`} value={option.label} checked={answers[question.id] === option.label} onChange={() => setAnswers((currentAnswers) => ({ ...currentAnswers, [question.id]: option.label }))} /><strong>{option.label}</strong><span>{option.text}</span></label>)}
             </fieldset>

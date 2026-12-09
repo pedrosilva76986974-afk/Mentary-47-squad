@@ -6,6 +6,7 @@ import type { AssessmentInput } from "../types/assessment.js";
 import { readApiResponse } from "../utils/api-response.js";
 import { BnccSkillEditor, type BnccSkillEditorHandle } from "./BnccSkills.js";
 import { QuestionIllustrations } from "./QuestionIllustrations.js";
+import { MissingFigureNotice } from "./MissingFigureNotice.js";
 
 type RegisteredSchool = {
   name: string;
@@ -351,6 +352,7 @@ export function AssessmentEditor({
               />
             </label>
             <QuestionIllustrations figures={question.illustrations ?? []} />
+            <MissingFigureNotice prompt={question.prompt} figureCount={question.illustrations?.length ?? 0} audience="team" />
             {question.alternatives.map((option, index) => (
               <div className="assessment-option-row" key={option.label}>
                 <label>
