@@ -19,12 +19,31 @@ import { DocumentProcessingError } from "./services/document-processing-error.js
 const app = express();
 const frontendPath = resolve(dirname(fileURLToPath(import.meta.url)), "../public");
 
+// Política de conteúdo: scripts só do próprio Mentary; fontes do Google; nada de plugins ou iframes.
+const contentSecurityPolicy = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' data: https://fonts.gstatic.com",
+  "img-src 'self' data: blob:",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
+
 app.disable("x-powered-by");
 // Sem login, a API só atende este computador: recusa outros nomes de host e pedidos de outros sites.
 app.use(localAccessOnly);
 // Cabeçalhos básicos: o site não abre dentro de outro site e o navegador não adivinha tipos de arquivo.
 app.use((_req, res, next) => {
-  res.set({ "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin" });
+  res.set({
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "same-origin",
+    "Content-Security-Policy": contentSecurityPolicy,
+  });
   next();
 });
 app.use("/assessments", express.json({ limit: "2mb" }), assessmentsRouter);

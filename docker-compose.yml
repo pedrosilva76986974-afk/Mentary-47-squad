@@ -6,7 +6,8 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-mentary}
       POSTGRES_USER: ${POSTGRES_USER:-mentary}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mentary_local_password}
+      # Sem senha padrão: o compose para com erro se o .env não definir uma.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no arquivo .env}
     ports:
       - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
     volumes:
@@ -28,7 +29,7 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-mentary}:${POSTGRES_PASSWORD:-mentary_local_password}@postgres:5432/${POSTGRES_DB:-mentary}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-mentary}:${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no arquivo .env}@postgres:5432/${POSTGRES_DB:-mentary}
       DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-10}
       MENTARY_OCR_ENGINE: tesseract
       # O Ollama roda fora do container, no próprio computador.

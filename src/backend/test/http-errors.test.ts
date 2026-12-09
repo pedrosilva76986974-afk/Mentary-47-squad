@@ -26,4 +26,8 @@ test("security headers are sent and Express is not advertised", async () => {
   assert.equal(response.headers["x-content-type-options"], "nosniff");
   assert.equal(response.headers["x-frame-options"], "DENY");
   assert.equal(response.headers["x-powered-by"], undefined);
+  const csp = String(response.headers["content-security-policy"]);
+  assert.match(csp, /script-src 'self'(;|$)/);
+  assert.match(csp, /object-src 'none'/);
+  assert.match(csp, /frame-ancestors 'none'/);
 });

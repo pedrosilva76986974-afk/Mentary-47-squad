@@ -51,7 +51,8 @@ Para parar somente o container, mantendo os dados, use `docker compose down`.
 
 - **Rede:** o PostgreSQL, a API (`MENTARY_HOST`) e o Vite escutam só em `127.0.0.1`, então outros computadores da rede não conseguem acessar. Para abrir na rede da escola, coloque HTTPS na frente da API antes de mudar `MENTARY_HOST`.
 - **Outros sites:** como não há login, a API recusa pedidos endereçados a qualquer nome que não seja `localhost`, `127.0.0.1` ou `[::1]` (proteção contra DNS rebinding, resposta 421) e recusa alterações vindas de outros sites (CSRF, resposta 403). Para abrir pelo IP ou por um nome na rede, liste-os em `MENTARY_ALLOWED_HOSTS` no `.env`. O `npm run dev:celular` já funciona sem isso, porque o Vite repassa os pedidos da própria página como locais.
-- **Senha do banco:** fica só no `.env` da raiz, que não vai para o Git. `POSTGRES_PASSWORD` só vale na criação do volume. Para trocar a senha de um banco que já existe, rode `ALTER USER mentary PASSWORD ...` dentro do container e atualize `POSTGRES_PASSWORD` e `DATABASE_URL` no `.env`.
+- **Conteúdo da página:** a API envia uma política de conteúdo (CSP) que só deixa rodar scripts do próprio Mentary, só aceita fontes do Google como recurso externo e impede o site de abrir dentro de outro.
+- **Senha do banco:** fica só no `.env` da raiz, que não vai para o Git. `POSTGRES_PASSWORD` só vale na criação do volume. O `docker compose` para com erro se ela não estiver definida no `.env`, para nunca subir com uma senha padrão. Para trocar a senha de um banco que já existe, rode `ALTER USER mentary PASSWORD ...` dentro do container e atualize `POSTGRES_PASSWORD` e `DATABASE_URL` no `.env`.
 
 ## Instalar as dependências
 
