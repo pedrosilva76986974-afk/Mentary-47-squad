@@ -8,6 +8,7 @@ export function ConfirmDialog({
   cancelLabel = "Voltar",
   tone = "primary",
   busy = false,
+  confirmDisabled = false,
   onCancel,
   onConfirm,
 }: {
@@ -17,6 +18,8 @@ export function ConfirmDialog({
   cancelLabel?: string;
   tone?: "primary" | "danger";
   busy?: boolean;
+  /** Desabilita só o botão de confirmar (ex.: campo ainda inválido). */
+  confirmDisabled?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -41,7 +44,7 @@ export function ConfirmDialog({
         <button type="button" disabled={busy} onClick={onCancel}>
           {cancelLabel}
         </button>
-        <button type="button" className={tone === "danger" ? "danger-button" : "confirm-button"} disabled={busy} onClick={onConfirm}>
+        <button type="button" className={tone === "danger" ? "danger-button" : "confirm-button"} disabled={busy || confirmDisabled} onClick={onConfirm}>
           {confirmLabel}
         </button>
       </div>

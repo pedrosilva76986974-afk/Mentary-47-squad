@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Alert, EmptyState, PageHeader, Panel, Skeleton } from "../components/ui.js";
+import { ConfirmDialog } from "../components/ConfirmDialog.js";
 import { readApiResponse } from "../utils/api-response.js";
 import { Classes } from "./Classes.js";
 
@@ -31,6 +32,8 @@ function Column({ title, level, noun, items, parentId, selected, onSelect, count
 }) {
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
+  const [pending, setPending] = useState<{ kind: "delete" | "rename"; item: Item } | null>(null);
+  const [newName, setNewName] = useState("");
   const blocked = level !== "schools" && !parentId;
 
   async function add(event: FormEvent) {
@@ -76,10 +79,7 @@ function Column({ title, level, noun, items, parentId, selected, onSelect, count
                 type="button"
                 className="link"
                 aria-label={`Renomear ${item.name}`}
-                onClick={() => {
-                  const name = window.prompt("Novo nome:", item.name)?.trim();
-                  if (name && name !== item.name) void run(() => send(`/schools/${level}/item/${item.id}`, "PATCH", name));
-                }}
+                onClick={() => { setNewName(item.name); setPending({ kind: "rename", item }); }}
               >
                 Renomear
               </button>
@@ -87,16 +87,51 @@ function Column({ title, level, noun, items, parentId, selected, onSelect, count
                 type="button"
                 className="link registry__delete"
                 aria-label={`Excluir ${item.name}`}
-                onClick={() => {
-                  if (window.confirm(`Excluir "${item.name}"? ${warning}`))
-                    void run(() => send(`/schools/${level}/item/${item.id}`, "DELETE"));
-                }}
+                onClick={() => setPending({ kind: "delete", item })}
               >
                 Excluir
               </button>
             </li>
           ))}
         </ul>
+      )}
+      {pending?.kind === "delete" && (
+        <ConfirmDialog
+          title={`Excluir ${pending.item.name}?`}
+          confirmLabel={saving ? "Excluindo…" : "Excluir"}
+          tone="danger"
+          busy={saving}
+          onCancel={() => setPending(null)}
+          onConfirm={async () => {
+            setSaving(true);
+            await run(() => send(`/schools/${level}/item/${pending.item.id}`, "DELETE"));
+            setSaving(false);
+            setPending(null);
+          }}
+        >
+          {count && <p>Cadastro atual: <strong>{count(pending.item.id)}</strong>.</p>}
+          <p>{warning} <strong>Não dá para desfazer.</strong></p>
+        </ConfirmDialog>
+      )}
+      {pending?.kind === "rename" && (
+        <ConfirmDialog
+          title={`Renomear ${pending.item.name}`}
+          confirmLabel={saving ? "Salvando…" : "Salvar nome"}
+          busy={saving}
+          confirmDisabled={!newName.trim() || newName.trim() === pending.item.name}
+          onCancel={() => setPending(null)}
+          onConfirm={async () => {
+            setSaving(true);
+            const ok = await run(() => send(`/schools/${level}/item/${pending.item.id}`, "PATCH", newName.trim()));
+            setSaving(false);
+            if (ok) setPending(null);
+          }}
+        >
+          <label className="field">
+            <span>Novo nome</span>
+            <input autoFocus maxLength={200} value={newName} onChange={({ currentTarget }) => setNewName(currentTarget.value)} />
+          </label>
+        </ConfirmDialog>
       )}
     </Panel>
   );

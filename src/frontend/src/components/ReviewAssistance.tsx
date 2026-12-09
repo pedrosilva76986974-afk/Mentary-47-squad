@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ConfirmDialog } from "./ConfirmDialog.js";
 import { createQuestionDraft } from "../utils/review-draft.js";
 import type { Question, ReviewUpdate } from "../types/review.js";
 import {
@@ -175,6 +176,7 @@ export function ReviewConflict({
   onResolve: (draft: ReviewUpdate | null) => void;
 }) {
   const [keep, setKeep] = useState<ReviewMergeGroup[]>([]);
+  const [discarding, setDiscarding] = useState(false);
   function values(draft: ReviewUpdate) {
     const labels: Record<string, string> = {
       area: "Área",
@@ -290,13 +292,21 @@ export function ReviewConflict({
         </button>
         <button
           type="button"
-          onClick={() => {
-            if (window.confirm("Descartar seu rascunho desta questão e usar a versão salva?"))
-              onResolve(null);
-          }}
+          onClick={() => setDiscarding(true)}
         >
           Usar somente versão salva
         </button>
+        {discarding && (
+          <ConfirmDialog
+            title="Descartar seu rascunho?"
+            confirmLabel="Usar versão salva"
+            tone="danger"
+            onCancel={() => setDiscarding(false)}
+            onConfirm={() => onResolve(null)}
+          >
+            <p>As mudanças do seu rascunho nesta questão se perdem e fica valendo a versão salva.</p>
+          </ConfirmDialog>
+        )}
       </div>
       <p>A conciliação fica em revisão. Confira e salve novamente para gravar.</p>
     </section>

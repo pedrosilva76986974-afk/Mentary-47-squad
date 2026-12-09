@@ -904,6 +904,8 @@ details > summary { cursor: pointer; }
 .extraction-dialog-actions .danger-button { background: #a72c49; border-color: #a72c49; color: #fff; }
 .extraction-dialog-actions .confirm-button { background: #0067c0; border-color: #0067c0; color: #fff; }
 .confirm-dialog h2 { margin-top: 0; color: var(--text); }
+.confirm-dialog .field { display: grid; gap: 6px; margin: 4px 0 12px; }
+.confirm-dialog .field input { width: 100%; }
 .confirm-dialog strong { color: var(--text); }
 .confirm-dialog__list { margin: .4rem 0 .8rem; padding-left: 1.2rem; font-size: .82rem; line-height: 1.7; color: var(--text-2); }
 .extraction-delete-dialog button:focus-visible { outline: 3px solid #1f68dc; outline-offset: 3px; }

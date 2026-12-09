@@ -7,6 +7,7 @@ import { readApiResponse } from "../utils/api-response.js";
 import { BnccSkillEditor, type BnccSkillEditorHandle } from "./BnccSkills.js";
 import { QuestionIllustrations } from "./QuestionIllustrations.js";
 import { MissingFigureNotice } from "./MissingFigureNotice.js";
+import { ConfirmDialog } from "./ConfirmDialog.js";
 
 type RegisteredSchool = {
   name: string;
@@ -27,6 +28,7 @@ export function AssessmentEditor({
   onCancel: () => void;
 }) {
   const [input, setInput] = useState(() => structuredClone(initial));
+  const [confirming, setConfirming] = useState<null | "leave" | "remove-question">(null);
   const [questionIndex, setQuestionIndex] = useState(0);
   const [studentPage, setStudentPage] = useState(0);
   const [reason, setReason] = useState("");
@@ -127,7 +129,8 @@ export function AssessmentEditor({
     setStudentPage(0);
   }
   function leave() {
-    if (!dirty || window.confirm("Descartar as alterações não salvas desta avaliação?")) onCancel();
+    if (!dirty) onCancel();
+    else setConfirming("leave");
   }
   function payload() {
     const committedCodes = bnccEditor.current?.commitPendingCodes();
@@ -220,6 +223,18 @@ export function AssessmentEditor({
   }
   return (
     <section className="assessment-editor" aria-labelledby="assessment-editor-heading">
+      {confirming === "leave" && (
+        <ConfirmDialog
+          title="Descartar as alterações?"
+          confirmLabel="Descartar e sair"
+          cancelLabel="Continuar editando"
+          tone="danger"
+          onCancel={() => setConfirming(null)}
+          onConfirm={() => { setConfirming(null); onCancel(); }}
+        >
+          <p>Você mudou esta avaliação e ainda não salvou. Se sair agora, <strong>as mudanças se perdem</strong>.</p>
+        </ConfirmDialog>
+      )}
       <div className="dashboard-card-heading">
         <h1 id="assessment-editor-heading" ref={editorHeading} tabIndex={-1}>
           {id ? "Editar avaliação" : "Nova avaliação"}
@@ -407,13 +422,18 @@ export function AssessmentEditor({
               <button
                 type="button"
                 disabled={input.questions.length <= 1}
-                onClick={() => {
-                  if (
-                    !window.confirm(
-                      "Remover esta questão e suas respostas desta edição? A versão salva anterior será preservada no histórico.",
-                    )
-                  )
-                    return;
+                onClick={() => setConfirming("remove-question")}
+              >
+                Remover questão
+              </button>
+              {confirming === "remove-question" && (
+                <ConfirmDialog
+                  title={`Remover a questão ${questionIndex + 1}?`}
+                  confirmLabel="Remover questão"
+                  tone="danger"
+                  onCancel={() => setConfirming(null)}
+                  onConfirm={() => {
+                  setConfirming(null);
                   requestedFocus.current = "question-select";
                   setInput((current) => ({
                     ...current,
@@ -427,9 +447,10 @@ export function AssessmentEditor({
                   }));
                   setQuestionIndex(Math.max(0, questionIndex - 1));
                 }}
-              >
-                Remover questão
-              </button>
+                >
+                  <p>A questão e as respostas dos alunos a ela saem desta edição. A versão salva anterior continua no histórico.</p>
+                </ConfirmDialog>
+              )}
             </div>
             <div className="assessment-form-grid">
               <label>
