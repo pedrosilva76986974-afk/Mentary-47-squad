@@ -17,9 +17,10 @@ const GAP_LIMIT = 60;
 export function StudentPractice() {
   const names = useRegistryNames();
   const [assessments, setAssessments] = useState<AssessmentOption[]>([]);
-  const [students, setStudents] = useState<StudentOption[]>([]);
-  const [studentSearch, setStudentSearch] = useState("");
-  const [selectedStudent, setSelectedStudent] = useState<StudentOption | null>(null);
+  const [schools, setSchools] = useState<School[]>([]);
+  const [schoolId, setSchoolId] = useState("");
+  const [classId, setClassId] = useState("");
+  const [studentId, setStudentId] = useState("");
   const [exam, setExam] = useState<StudentAssessment | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [current, setCurrent] = useState(0);
@@ -43,10 +44,7 @@ export function StudentPractice() {
           return items;
         })(),
       ]);
-      const people = schoolData.schools.flatMap((school) => school.classes.flatMap((schoolClass) => schoolClass.students.map((student) => ({
-        id: student.id, name: student.name, schoolName: school.name, className: schoolClass.name, schoolId: school.id, classId: schoolClass.id,
-      }))));
-      if (!controller.signal.aborted) { setAssessments(all); setStudents(people); }
+      if (!controller.signal.aborted) { setAssessments(all); setSchools(schoolData.schools); }
     })().catch((reason: unknown) => {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "Não foi possível carregar as avaliações.");
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
@@ -55,9 +53,14 @@ export function StudentPractice() {
 
   const question = exam?.questions[current];
   const figures = useMemo(() => question?.illustrations ?? [], [question]);
-  const matches = studentSearch.trim().length >= 2 && !selectedStudent
-    ? students.filter((student) => student.name.toLocaleLowerCase("pt-BR").includes(studentSearch.trim().toLocaleLowerCase("pt-BR"))).slice(0, 12)
-    : [];
+  // Escola → turma → nome: o aluno só vê a lista da própria turma, nunca alunos de outras escolas.
+  const school = schools.find((item) => item.id === schoolId);
+  const schoolClass = school?.classes.find((item) => item.id === classId);
+  const student = schoolClass?.students.find((item) => item.id === studentId);
+  const selectedStudent: StudentOption | null = school && schoolClass && student
+    ? { id: student.id, name: student.name, schoolName: school.name, className: schoolClass.name, schoolId: school.id, classId: schoolClass.id }
+    : null;
+  const byName = <T extends { name: string }>(list: T[]) => [...list].sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
   const classAssessments = selectedStudent ? assessments.filter((item) =>
     (item.schoolId.toLocaleLowerCase("pt-BR") === selectedStudent.schoolName.toLocaleLowerCase("pt-BR") || item.schoolId.toLocaleLowerCase("pt-BR") === selectedStudent.schoolId.toLocaleLowerCase("pt-BR")) &&
     (item.classId.toLocaleLowerCase("pt-BR") === selectedStudent.className.toLocaleLowerCase("pt-BR") || item.classId.toLocaleLowerCase("pt-BR") === selectedStudent.classId.toLocaleLowerCase("pt-BR")),
@@ -97,18 +100,34 @@ export function StudentPractice() {
 
   return (
     <div className="page student-practice">
-      <PageHeader eyebrow="Área do aluno" title="Responder avaliação" description="Encontre seu nome para ver automaticamente as atividades da sua turma. Suas respostas atualizam os resultados para você e para a equipe pedagógica." />
+      <PageHeader eyebrow="Área do aluno" title="Responder avaliação" description="Escolha sua escola, sua turma e seu nome para ver as atividades da turma. Suas respostas atualizam os resultados para você e para a equipe pedagógica." />
 
       {!exam && (
         <>
-        <Panel title="Encontre sua turma" description="Digite seu nome e selecione seu cadastro. As atividades da sua turma serão carregadas automaticamente.">
-          <label className="student-practice__student-search">Nome do aluno
-            <input value={studentSearch} maxLength={200} onChange={(event) => { setStudentSearch(event.currentTarget.value); setSelectedStudent(null); }} placeholder="Comece a digitar seu nome…" autoComplete="off" aria-autocomplete="list" aria-expanded={matches.length > 0} />
-          </label>
-          {loading && <p role="status" className="muted">Carregando alunos e avaliações…</p>}
-          {!loading && matches.length > 0 && <ul className="student-practice__suggestions" role="listbox" aria-label="Alunos encontrados">{matches.map((student) => <li key={student.id}><button type="button" role="option" onClick={() => { setSelectedStudent(student); setStudentSearch(student.name); setError(""); }}><strong>{student.name}</strong><span>{student.className} · {student.schoolName}</span></button></li>)}</ul>}
-          {!loading && studentSearch.trim().length >= 2 && !selectedStudent && !matches.length && <p className="muted">Nenhum aluno encontrado com esse nome.</p>}
-          {selectedStudent && <p className="student-practice__selected" role="status">Aluno selecionado: <strong>{selectedStudent.name}</strong> · Turma {selectedStudent.className} · {selectedStudent.schoolName}</p>}
+        <Panel title="Quem está respondendo?" description="Escolha na ordem: escola, turma e seu nome.">
+          {loading && !schools.length ? <p role="status" className="muted">Carregando escolas e avaliações…</p> : (
+            <div className="student-practice__pickers">
+              <label className="student-practice__student-search">Escola
+                <select value={schoolId} onChange={(event) => { setSchoolId(event.currentTarget.value); setClassId(""); setStudentId(""); setError(""); }}>
+                  <option value="">Escolha a escola</option>
+                  {byName(schools).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                </select>
+              </label>
+              <label className="student-practice__student-search">Turma
+                <select value={classId} disabled={!school} onChange={(event) => { setClassId(event.currentTarget.value); setStudentId(""); setError(""); }}>
+                  <option value="">{school ? "Escolha a turma" : "Escolha a escola primeiro"}</option>
+                  {byName(school?.classes ?? []).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                </select>
+              </label>
+              <label className="student-practice__student-search">Seu nome
+                <select value={studentId} disabled={!schoolClass} onChange={(event) => { setStudentId(event.currentTarget.value); setError(""); }}>
+                  <option value="">{schoolClass ? (schoolClass.students.length ? "Escolha seu nome" : "Turma sem alunos cadastrados") : "Escolha a turma primeiro"}</option>
+                  {byName(schoolClass?.students ?? []).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                </select>
+              </label>
+            </div>
+          )}
+          {!loading && !schools.length && !error && <p className="muted">Nenhuma escola cadastrada ainda. Peça para a equipe pedagógica cadastrar sua turma.</p>}
           {error && <p className="feedback error" role="alert">{error}</p>}
         </Panel>
         {selectedStudent && <Panel title={`Atividades da turma ${selectedStudent.className}`} description={selectedStudent.schoolName}>

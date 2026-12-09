@@ -24,7 +24,7 @@ const titles: Record<string, string> = {
   "/desempenho": "Desempenho",
   "/lacunas": "Lacunas de aprendizagem",
   "/planos": "Planos de recomposição",
-  "/praticar": "Prática do aluno",
+  "/praticar": "Responder avaliação",
 };
 
 const pages: Record<string, () => ReactNode> = {
@@ -75,7 +75,7 @@ export function Workspace() {
   const page = pages[path];
 
   return (
-    <Layout path={path} title={title}>
+    <Layout path={path} title={title} student={path === "/praticar"}>
       {/* The extractor stays mounted so an upload in progress and unsaved edits survive navigation. */}
       <div hidden={!extractorMode}>
         <App

@@ -18,7 +18,7 @@ export const navigation: Array<{ title: string; items: NavItem[] }> = [
   },
   {
     title: "Área do aluno",
-    items: [{ path: "/praticar", label: "Praticar questões", icon: "assessment" }],
+    items: [{ path: "/praticar", label: "Responder avaliação", icon: "assessment" }],
   },
   {
     title: "Inteligência avaliativa",
@@ -60,7 +60,8 @@ function ApiStatus() {
   );
 }
 
-export function Layout({ path, title, children }: { path: string; title: string; children: ReactNode }) {
+/** `student` esconde a navegação da equipe: o aluno só vê a própria atividade. */
+export function Layout({ path, title, student = false, children }: { path: string; title: string; student?: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [path]);
   useEffect(() => {
@@ -71,9 +72,9 @@ export function Layout({ path, title, children }: { path: string; title: string;
   }, [open]);
 
   return (
-    <div className={`app-shell${open ? " is-nav-open" : ""}`}>
+    <div className={`app-shell${open ? " is-nav-open" : ""}${student ? " app-shell--student" : ""}`}>
       <a className="skip-link" href="#conteudo">Pular para o conteúdo</a>
-      <aside className="sidebar" aria-label="Menu principal">
+      <aside className="sidebar" aria-label="Menu principal" hidden={student}>
         <div className="sidebar__brand">
           <Link to="/" aria-label="Mentary — Dashboard">
             <img src="/assets/mentary-logo.png" alt="Mentary" />
@@ -113,6 +114,7 @@ export function Layout({ path, title, children }: { path: string; title: string;
           <button type="button" className="icon-button topbar__menu" aria-label="Abrir menu" aria-expanded={open} onClick={() => setOpen(true)}>
             <Icon name="menu" />
           </button>
+          {student && <img className="topbar__logo" src="/assets/mentary-logo.png" alt="Mentary" />}
           <p className="topbar__title">{title}</p>
           <div className="topbar__end">
             <ApiStatus />
