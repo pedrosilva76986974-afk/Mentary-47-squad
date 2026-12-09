@@ -177,6 +177,19 @@ export const openApiDocument = {
         responses: { 200: json(anyObject), ...errors(400, 404, 409) },
       },
     },
+    "/assessments/{id}/student": {
+      parameters: [path("id", "Identificador da avaliação.")],
+      get: {
+        tags: ["Avaliações"], summary: "Obter questões para um estudante matriculado sem revelar o gabarito",
+        parameters: [query("studentId", "Identificador do estudante cadastrado na avaliação.")],
+        responses: { 200: json(anyObject), ...errors(400, 404) },
+      },
+      post: {
+        tags: ["Avaliações"], summary: "Enviar respostas do estudante e atualizar os resultados da avaliação",
+        requestBody: body({ type: "object", required: ["studentId", "answers"], properties: { studentId: { type: "string" }, answers: { type: "object", additionalProperties: { type: "string" } } } }),
+        responses: { 200: json(anyObject), ...errors(400, 404, 409) },
+      },
+    },
     "/assessments/{id}/edit": {
       parameters: [path("id", "Identificador da aplicação.")],
       get: { tags: ["Avaliações"], summary: "Dados da aplicação para edição", responses: { 200: json(anyObject), ...errors(404) } },

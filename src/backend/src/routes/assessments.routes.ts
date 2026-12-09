@@ -5,6 +5,7 @@ import {
   getAssessment,
 } from "../services/assessment.service.js";
 import { DocumentValidationError } from "../services/document-validation.service.js";
+import { getStudentAssessment, submitStudentAssessment } from "../services/student-assessment.service.js";
 import {
   getDashboardConfig,
   saveDashboardConfig,
@@ -94,6 +95,26 @@ assessmentsRouter.post("/", async (req, res, next) => {
   } catch (error) {
     next(error);
   }
+});
+assessmentsRouter.get("/:id/student", async (req, res, next) => {
+  try {
+    const result = await getStudentAssessment(String(req.params.id), req.query.studentId);
+    if (!result) {
+      res.status(404).json({ error: "Avaliação ou estudante não encontrado." });
+      return;
+    }
+    res.json(result);
+  } catch (error) { next(error); }
+});
+assessmentsRouter.post("/:id/student", async (req, res, next) => {
+  try {
+    const result = await submitStudentAssessment(String(req.params.id), req.body?.studentId, req.body?.answers);
+    if (!result) {
+      res.status(404).json({ error: "Avaliação ou estudante não encontrado." });
+      return;
+    }
+    res.json(result);
+  } catch (error) { next(error); }
 });
 assessmentsRouter.get("/", async (req, res, next) => {
   try {

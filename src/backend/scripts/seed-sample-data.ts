@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { getDatabasePool, initializeDatabase, isDatabaseConfigured } from "../src/services/database.service.js";
-import { processAssessment, validateAssessment, type AssessmentInput } from "../src/services/assessment.service.js";
+import { processAssessment, validateAssessment } from "../src/services/assessment.service.js";
 import { questionQuality } from "../../frontend/src/utils/question-quality.js";
 
 const rosterFirstNames = [
@@ -26,13 +26,6 @@ function stableUuid(key: string): string {
 
 function rosterName(index: number): string {
   return `${rosterFirstNames[index % rosterFirstNames.length]} ${surnames[Math.floor(index / rosterFirstNames.length)]}`;
-}
-
-function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (value && typeof value === "object")
-    return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, canonical(item)]));
-  return value;
 }
 
 async function classifiedQuestions(grade: string) {
@@ -89,6 +82,13 @@ function buildResponses(questions: Awaited<ReturnType<typeof classifiedQuestions
   }));
 }
 
+function buildBlankResponses(questions: Awaited<ReturnType<typeof classifiedQuestions>>, rosterIds: string[]) {
+  return rosterIds.map((studentId) => ({
+    id: studentId,
+    answers: Object.fromEntries(questions.map((question) => [question.id, { answer: null }])),
+  }));
+}
+
 async function main() {
   if (!isDatabaseConfigured()) throw new Error("Configure DATABASE_URL para criar o conjunto sintético.");
   await initializeDatabase();
@@ -98,7 +98,7 @@ async function main() {
     questionsByGrade.set(grade, await classifiedQuestions(grade));
 
   const client = await pool.connect();
-  const resultSummary: Array<{ school: string; class: string; title: string; id: string; students: number; questions: number; percentage: number; qualityFlags: string[] }> = [];
+  const resultSummary: Array<{ school: string; class: string; title: string; id: string; students: number; questions: number; percentage: number; availableToAnswer: boolean; qualityFlags: string[] }> = [];
   try {
     await client.query("BEGIN");
     for (const school of schools) {
@@ -115,7 +115,7 @@ async function main() {
         );
         const roster = Array.from({ length: studentCount }, (_, index) => {
           const id = stableUuid(`student:${school.key}:${item.key}:${index + 1}`);
-          return { id, registryId: `RA-${school.key.toUpperCase()}-${item.key.toUpperCase()}-${String(index + 1).padStart(2, "0")}`, name: rosterName(index) };
+          return { id, name: rosterName(index) };
         });
         for (const student of roster)
           await client.query(
@@ -124,18 +124,29 @@ async function main() {
           );
 
         const questions = questionsByGrade.get(item.grade)!;
-        for (const period of [1, 2] as const) {
-          const title = period === 1 ? `Diagnóstico de Matemática · ${item.name}` : `Acompanhamento de Matemática · ${item.name}`;
-          const appliedAt = period === 1 ? "2026-03-10" : "2026-05-19";
+        const activitiesByStudent = new Map(roster.map((student) => [student.name, 0]));
+        const activities = [
+          { period: 1, title: `Diagnóstico de Matemática · ${item.name}`, appliedAt: "2026-03-10", completed: true },
+          { period: 2, title: `Acompanhamento de Matemática · ${item.name}`, appliedAt: "2026-05-19", completed: true },
+          { period: 3, title: `Atividade de prática 1 · Matemática · ${item.name}`, appliedAt: "2026-08-17", completed: false },
+          { period: 4, title: `Atividade de prática 2 · Matemática · ${item.name}`, appliedAt: "2026-10-05", completed: false },
+        ] as const;
+        for (const activity of activities) {
+          const { period, title, appliedAt, completed } = activity;
           const input = validateAssessment({
             externalId: `mentary-dataset-2026-${school.key}-${item.key}-etapa-${period}`,
             schoolId, classId, title, appliedAt,
             questions,
-            students: buildResponses(questions, roster.map((student) => student.registryId), period),
+            students: completed
+              ? buildResponses(questions, roster.map((student) => student.name), period as 1 | 2)
+              : buildBlankResponses(questions, roster.map((student) => student.name)),
           });
+          for (const student of input.students) activitiesByStudent.set(student.id, (activitiesByStudent.get(student.id) ?? 0) + 1);
           const results = processAssessment(input);
-          if (results.summary.total !== studentCount * questionCount || results.skills.length === 0 || results.descriptors.length === 0)
+          if (completed && (results.summary.total !== studentCount * questionCount || results.skills.length === 0 || results.descriptors.length === 0))
             throw new Error(`Resultado incompleto para ${title}.`);
+          if (!completed && (results.summary.total !== 0 || results.absentStudents !== studentCount))
+            throw new Error(`A atividade aberta ${title} deveria estar sem respostas.`);
           const flags = results.questions.flatMap((question) => questionQuality(question).map((flag) => flag.kind));
           if (period === 2 && (!flags.includes("easy") || !flags.includes("distractor") || !flags.includes("omitted")))
             throw new Error(`Os casos de análise de qualidade não foram exercitados em ${title}: ${flags.join(",")}.`);
@@ -143,16 +154,17 @@ async function main() {
           const id = stableUuid(`assessment:${school.key}:${item.key}:${period}`);
           const inserted = await client.query(
             `INSERT INTO avaliacoes.aplicacoes(id,external_id,school_id,class_id,applied_at,title,payload,results)
-             VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(external_id) DO NOTHING RETURNING id`,
+             VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+             ON CONFLICT(external_id) DO UPDATE SET
+               school_id=EXCLUDED.school_id,class_id=EXCLUDED.class_id,applied_at=EXCLUDED.applied_at,
+               title=EXCLUDED.title,payload=EXCLUDED.payload,results=EXCLUDED.results,updated_at=now()
+             RETURNING id`,
             [id, input.externalId, schoolId, classId, appliedAt, title, JSON.stringify(input), JSON.stringify(results)],
           );
-          if (!inserted.rowCount) {
-            const existing = (await client.query(`SELECT id,payload FROM avaliacoes.aplicacoes WHERE external_id=$1`, [input.externalId])).rows[0];
-            if (JSON.stringify(canonical(existing.payload)) !== JSON.stringify(canonical(input)))
-              throw new Error(`O externalId ${input.externalId} já existe com conteúdo diferente.`);
-          }
-          resultSummary.push({ school: school.name, class: item.name, title, id, students: input.students.length, questions: input.questions.length, percentage: results.summary.percentage, qualityFlags: [...new Set(flags)] });
+          resultSummary.push({ school: school.name, class: item.name, title, id: String(inserted.rows[0].id), students: input.students.length, questions: input.questions.length, percentage: results.summary.percentage, availableToAnswer: !completed, qualityFlags: [...new Set(flags)] });
         }
+        const underAssigned = [...activitiesByStudent].filter(([, count]) => count < 2);
+        if (underAssigned.length) throw new Error(`${underAssigned.length} aluno(s) de ${item.name} têm menos de duas atividades.`);
       }
     }
     await client.query("COMMIT");

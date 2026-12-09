@@ -17,6 +17,10 @@ export const navigation: Array<{ title: string; items: NavItem[] }> = [
     ],
   },
   {
+    title: "Área do aluno",
+    items: [{ path: "/praticar", label: "Praticar questões", icon: "assessment" }],
+  },
+  {
     title: "Inteligência avaliativa",
     items: [
       { path: "/desempenho", label: "Desempenho", icon: "chart" },

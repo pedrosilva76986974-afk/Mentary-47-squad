@@ -302,7 +302,14 @@ export function AssessmentEditor({
                 >
                   Adicionar questão
                 </button>
-                <button type="button" onClick={leave}>
+                <button
+                  type="button"
+                  disabled={questionIndex <= 0}
+                  onClick={() => {
+                    requestedFocus.current = "question-select";
+                    setQuestionIndex((index) => Math.max(0, index - 1));
+                  }}
+                >
                   Voltar
                 </button>
                 <button type="button" aria-expanded={showBank} onClick={() => setShowBank((value) => !value)}>

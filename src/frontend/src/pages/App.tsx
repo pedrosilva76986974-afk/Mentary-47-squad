@@ -38,6 +38,18 @@ const supportedFormats = {
   ".jpeg": { mime: "image/jpeg", signature: [0xff, 0xd8, 0xff] },
 } as const;
 
+function isMobilePhone(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const userAgentData = (navigator as Navigator & { userAgentData?: { mobile?: boolean } }).userAgentData;
+  if (userAgentData?.mobile === true) return true;
+  if (/Android.*Mobile|iPhone|iPod|Windows Phone|Mobile/i.test(navigator.userAgent)) return true;
+  if (typeof window === "undefined") return false;
+  const smallTouchScreen = navigator.maxTouchPoints > 0
+    && window.matchMedia("(pointer: coarse)").matches
+    && Math.min(window.screen.width, window.screen.height) <= 600;
+  return userAgentData?.mobile !== false && smallTouchScreen;
+}
+
 /** Checks the file's extension, browser MIME type, size, and real file signature before upload. */
 async function validateFile(file: File): Promise<void> {
   const extension = `.${file.name.split(".").pop()?.toLowerCase() ?? ""}`;
@@ -73,6 +85,8 @@ type AppProps = {
 function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps) {
   const history = useDocumentHistory();
   const fileInput = useRef<HTMLInputElement>(null);
+  const cameraInput = useRef<HTMLInputElement>(null);
+  const [mobilePhone] = useState(isMobilePhone);
   const uploadCancellation = useRef<AbortController | null>(null);
   useEffect(() => () => uploadCancellation.current?.abort(), []);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -340,7 +354,9 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
   }
 
   function handleFileChange(event: ChangeEvent<HTMLInputElement>): void {
-    void chooseFile(event.currentTarget.files?.[0]);
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    void chooseFile(file);
   }
 
   function handleDrop(event: DragEvent<HTMLLabelElement>): void {
@@ -615,13 +631,47 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
               />
             </label>
 
+            {mobilePhone && (
+              <div className="mobile-camera-option">
+                <input
+                  ref={cameraInput}
+                  className="camera-file-input"
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  aria-hidden="true"
+                  tabIndex={-1}
+                  onChange={handleFileChange}
+                />
+                <div className="mobile-camera-copy">
+                  <span className="mobile-camera-icon" aria-hidden="true">
+                    <Icon name="camera" size={20} />
+                  </span>
+                  <div>
+                    <strong>Prefere usar a câmera?</strong>
+                    <p>Fotografe a página da questão. A imagem será enviada para extração e revisão.</p>
+                  </div>
+                </div>
+                <button
+                  className="camera-capture-button"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => cameraInput.current?.click()}
+                >
+                  <Icon name="camera" size={18} />
+                  Tirar foto da página
+                  <span aria-hidden="true">→</span>
+                </button>
+              </div>
+            )}
+
             {selectedFile && (
               <div className="file-details" role="status">
                 {selectedFile.name} · {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB
               </div>
             )}
             <button className="submit-button" type="submit" disabled={!selectedFile || busy}>
-              {busy ? "Enviando e processando…" : "Enviar material"}
+              {busy ? "Enviando e processando…" : selectedFile?.type.startsWith("image/") ? "Extrair imagem" : "Enviar material"}
               {!busy && <span aria-hidden="true">→</span>}
             </button>
             {busy && (

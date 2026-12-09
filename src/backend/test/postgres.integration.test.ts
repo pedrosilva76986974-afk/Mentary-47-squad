@@ -16,7 +16,7 @@ import { cleanupExpiredDocuments } from "../src/services/document-retention.serv
 import { test } from "node:test";
 import { Client } from "pg";
 import { closeDatabase, getDatabasePool, initializeDatabase } from "../src/services/database.service.js";
-import { recalculateStoredAssessments } from "../src/services/assessment.service.js";
+import { ASSESSMENT_RESULTS_VERSION, recalculateStoredAssessments } from "../src/services/assessment.service.js";
 import { classifyPedagogy } from "../src/services/ollama.service.js";
 import { findBnccCandidates } from "../src/services/bncc-classification.service.js";
 import { getReviewResultFromDatabase, importLegacyReviewResult, saveReviewResultToDatabase } from "../src/services/postgres-review.service.js";
@@ -39,7 +39,7 @@ test("real PostgreSQL migrations, round trip, rollback and export", {
     process.env.DATABASE_URL = url.toString();
     await initializeDatabase();
     const pool = getDatabasePool();
-    assert.equal((await pool.query("SELECT * FROM schema_migrations")).rowCount, 13);
+    assert.equal((await pool.query("SELECT * FROM schema_migrations")).rowCount, 15);
     await t.test("official BNCC catalog is seeded and searchable with or without accents", async () => {
       const count = await pool.query("SELECT stage, count(*)::int AS total FROM extrator.bncc_skills GROUP BY stage ORDER BY stage");
       assert.deepEqual(count.rows, [{ stage: "EF", total: 1304 }, { stage: "EM", total: 183 }]);
@@ -85,7 +85,7 @@ test("real PostgreSQL migrations, round trip, rollback and export", {
         const [unmatched] = await classifyPedagogy([question]);
         assert.equal(unmatched?.bnccSkills, undefined);
         assert.equal(unmatched?.grade, "");
-        assert.equal(calls, 2);
+        assert.equal(calls, 3, "The extra request classifies the matched SAEB skill.");
       } finally {
         globalThis.fetch = originalFetch;
         if (originalModel === undefined) delete process.env.OLLAMA_MODEL;
@@ -268,7 +268,7 @@ test("real PostgreSQL migrations, round trip, rollback and export", {
       assert.equal(await recalculateStoredAssessments(), 1);
       const recalculated = await request(app).get(`/assessments/${assessmentId}`).expect(200);
       assert.equal(recalculated.body.results.absentStudents, 1);
-      assert.equal(recalculated.body.results.version, 2);
+      assert.equal(recalculated.body.results.version, ASSESSMENT_RESULTS_VERSION);
       assert.equal(storedAssessment.body.questions[0].id, assessmentFixture.questions[0]!.id);
       assert.deepEqual(storedAssessment.body.questions[0].bnccSkills, assessmentFixture.questions[0]!.bnccSkills);
       assert.equal("students" in storedAssessment.body, false, "Dashboard must not expose the raw student answer payload");
@@ -278,6 +278,27 @@ test("real PostgreSQL migrations, round trip, rollback and export", {
       await request(app).get("/assessments").query({ page: 0 }).expect(400);
       const invalidAssessment = structuredClone(assessmentFixture); invalidAssessment.questions[0]!.answerKey = "Z";
       await request(app).post("/assessments").send(invalidAssessment).expect(400);
+    });
+    await t.test("student answers a class assessment without seeing its key and results update once", async () => {
+      const payload = structuredClone(assessmentFixture);
+      payload.externalId = `student-flow-${randomUUID()}`;
+      const studentId = payload.students[2]!.id;
+      const created = await request(app).post("/assessments").send(payload).expect(201);
+      const url = `/assessments/${created.body.id}/student`;
+      const opened = await request(app).get(url).query({ studentId }).expect(200);
+      assert.equal(opened.body.submitted, false);
+      assert.equal(opened.body.questions.length, payload.questions.length);
+      assert.equal("answerKey" in opened.body.questions[0], false);
+      const answers = Object.fromEntries(payload.questions.map((question) => [question.id, question.answerKey]));
+      const submitted = await request(app).post(url).send({ studentId, answers }).expect(200);
+      assert.equal(submitted.body.result.summary.correct, payload.questions.length);
+      assert.equal(submitted.body.result.summary.percentage, 100);
+      const reopened = await request(app).get(url).query({ studentId }).expect(200);
+      assert.equal(reopened.body.submitted, true);
+      assert.equal(reopened.body.result.summary.percentage, 100);
+      await request(app).post(url).send({ studentId, answers }).expect(409);
+      const dashboard = await request(app).get(`/assessments/${created.body.id}`).expect(200);
+      assert.equal(dashboard.body.results.students.find((student: { id: string }) => student.id === studentId).correct, payload.questions.length);
     });
     await t.test("assessment edits preserve snapshots and settings reject stale writes", async () => {
       const first=await request(app).post("/assessments").send({...assessmentFixture,externalId:"editable-fixture"}).expect(201);
