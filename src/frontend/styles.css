@@ -1103,3 +1103,17 @@ button.registry__name { cursor: pointer; }
 @media (max-width: 700px) {
   .plan-activity__head, .plan-review { grid-template-columns: 1fr; }
 }
+
+/* Áreas de toque: no mínimo 24px em qualquer tela (WCAG 2.5.8) e 44px em telas de toque. */
+details > summary { padding-block: 6px; }
+.registry__list .link { min-height: 32px; padding: 4px 6px; }
+.bank-select-label { min-height: 32px; }
+.bank-select-label input, .plan-gaps input[type="checkbox"] { width: 20px; height: 20px; flex: none; accent-color: var(--brand-600); }
+.timeline a, .bank-question details a { display: inline-block; padding-block: 4px; }
+.panel__header .link { display: inline-flex; align-items: center; min-height: 32px; }
+@media (pointer: coarse) {
+  details > summary { padding-block: 12px; }
+  .registry__list .link, .bank-select-label, .panel__header .link { min-height: 44px; }
+  .timeline a, .bank-question details a { padding-block: 12px; }
+  .plan-gaps input[type="checkbox"], .bank-select-label input { width: 24px; height: 24px; }
+}
