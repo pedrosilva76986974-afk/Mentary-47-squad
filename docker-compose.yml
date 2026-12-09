@@ -36,6 +36,8 @@ services:
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3.5:2b}
       OLLAMA_NUM_GPU: ${OLLAMA_NUM_GPU:-}
       OLLAMA_TARGET_MS: ${OLLAMA_TARGET_MS:-15000}
+      # Nomes extras aceitos pela API além de localhost (ex.: IP do computador na rede).
+      MENTARY_ALLOWED_HOSTS: ${MENTARY_ALLOWED_HOSTS:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:

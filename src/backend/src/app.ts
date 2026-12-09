@@ -12,6 +12,7 @@ import { bnccRouter } from "./routes/bncc.routes.js";
 import { schoolsRouter } from "./routes/schools.routes.js";
 import { recoveryPlansRouter } from "./routes/recovery-plans.routes.js";
 import { docsRouter } from "./docs/docs.routes.js";
+import { localAccessOnly } from "./middlewares/local-access.middleware.js";
 import { DocumentValidationError } from "./services/document-validation.service.js";
 import { DocumentProcessingError } from "./services/document-processing-error.js";
 
@@ -19,6 +20,8 @@ const app = express();
 const frontendPath = resolve(dirname(fileURLToPath(import.meta.url)), "../public");
 
 app.disable("x-powered-by");
+// Sem login, a API só atende este computador: recusa outros nomes de host e pedidos de outros sites.
+app.use(localAccessOnly);
 // Cabeçalhos básicos: o site não abre dentro de outro site e o navegador não adivinha tipos de arquivo.
 app.use((_req, res, next) => {
   res.set({ "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin" });
