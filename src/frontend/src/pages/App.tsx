@@ -407,6 +407,16 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
     }
   }
 
+  /** "edited": o revisor mudou algo; "ai": só a classificação automática preencheu campos; null: igual ao salvo. */
+  function draftKind(question: Question): "ai" | "edited" | null {
+    const draft = questionDrafts[question.id];
+    if (!draft) return null;
+    const base = createQuestionDraft(question);
+    if (JSON.stringify(draft) === JSON.stringify(base)) return null;
+    const fromAi = [...appliedClassifications.current].some((key) => key.endsWith(`:${question.id}`));
+    return fromAi && JSON.stringify({ ...draft, pedagogy: base.pedagogy }) === JSON.stringify(base) ? "ai" : "edited";
+  }
+
   function questionDraft(question: Question): ReviewUpdate {
     return questionDrafts[question.id] ?? createQuestionDraft(question);
   }
@@ -831,8 +841,9 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
                       }}/>}
                       <div className="question-meta">
                         <span className="question-label">Questão {question.number ?? index + 1}</span>
-                        {questionDrafts[question.id] && (
-                          <span className="unsaved-badge">Alterações não salvas</span>
+                        {draftKind(question) === "edited" && <span className="unsaved-badge">Alterações não salvas</span>}
+                        {draftKind(question) === "ai" && (
+                          <span className="unsaved-badge unsaved-badge--ai" title="A IA preencheu a classificação pedagógica. Confira e salve.">Classificação da IA para conferir</span>
                         )}
                         <span className="question-page">
                           {question.pageStart === null
@@ -1078,7 +1089,11 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
                               Gabarito não informado. A questão só pode ser aprovada depois que o gabarito for selecionado.
                             </p>
                           )}
-                          <div className="question-actions">
+                        </aside>
+                      </div>
+                      </div>
+                          <div className="question-actions question-actions--bar" role="group" aria-label={`Decisão sobre a questão ${question.number ?? index + 1}`}>
+                            {(question.responseType === "multiple_choice" && !questionDraft(question).answerKey) && <p className="question-actions__hint">Selecione o gabarito para poder aprovar.</p>}
                             <button
                               type="button"
                               onClick={() => void saveQuestion(question)}
@@ -1110,9 +1125,6 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
                               Rejeitar
                             </button>
                           </div>
-                        </aside>
-                      </div>
-                      </div>
                     </article>
                   ))}
               </div>
