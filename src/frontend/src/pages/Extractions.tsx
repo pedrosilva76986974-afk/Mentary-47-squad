@@ -18,6 +18,8 @@ type Entry = {
   pending: number;
   rejected: number;
   method: string;
+  copies?: number;
+  copyNumber?: number;
 };
 type Page = {
   extractions: Entry[];
@@ -281,6 +283,12 @@ export function Extractions() {
               <div className="extraction-history-heading">
                 <div>
                   <h2>{entry.fileName}</h2>
+                  {!!entry.copies && entry.copies > 1 && (
+                    <p className="extraction-history-copy" title="O mesmo arquivo foi importado mais de uma vez. Cada importação tem a própria revisão.">
+                      Importação {entry.copyNumber} de {entry.copies}
+                      {entry.copyNumber === entry.copies ? " · mais recente" : " · versão anterior"}
+                    </p>
+                  )}
                   <p>
                     {new Date(entry.processedAt).toLocaleString("pt-BR")} · {entry.pages}{" "}
                     {entry.pages === 1 ? "página" : "páginas"}

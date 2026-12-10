@@ -39,6 +39,9 @@ type ExtractionEntry = {
   approved: number;
   pending: number;
   rejected: number;
+  /** Quantas extrações (na mesma aba: ativas ou lixeira) têm este nome de arquivo, e qual é esta, da mais antiga (1) à mais recente. */
+  copies?: number;
+  copyNumber?: number;
 };
 
 export async function listExtractions(query: Record<string, unknown>) {
@@ -60,7 +63,9 @@ export async function listExtractions(query: Record<string, unknown>) {
       const rows = await client.query(
         `WITH entries AS (SELECT * FROM extrator.review_documents ${where} ORDER BY processed_at DESC,document_id LIMIT $2 OFFSET $3)
         SELECT d.document_id AS id,coalesce(d.origin->>'fileName','Documento sem nome') AS "fileName",d.processed_at AS "processedAt",d.deleted_at AS "deletedAt",d.page_count AS pages,d.extraction_method AS method,
-        counts.total AS "questionCount",counts.approved,counts.pending,counts.rejected FROM entries d
+        counts.total AS "questionCount",counts.approved,counts.pending,counts.rejected,copies.copies,copies.copy_number AS "copyNumber" FROM entries d
+        CROSS JOIN LATERAL(SELECT count(*)::int AS copies,count(*) FILTER(WHERE (s.processed_at,s.document_id)<=(d.processed_at,d.document_id))::int AS copy_number FROM extrator.review_documents s
+          WHERE (s.deleted_at IS NULL)=(d.deleted_at IS NULL) AND coalesce(s.origin->>'fileName','')=coalesce(d.origin->>'fileName','')) copies
         CROSS JOIN LATERAL(SELECT count(*)::int AS total,count(*) FILTER(WHERE status='approved')::int AS approved,count(*) FILTER(WHERE status='pending_review')::int AS pending,count(*) FILTER(WHERE status='rejected')::int AS rejected FROM extrator.review_questions WHERE document_id=d.document_id) counts
         ORDER BY d.processed_at DESC,d.document_id`,
         [q, pageSize, (page - 1) * pageSize],
@@ -163,6 +168,10 @@ export async function listExtractions(query: Record<string, unknown>) {
     }
   }
   entries.sort((a, b) => b.processedAt.localeCompare(a.processedAt) || a.id.localeCompare(b.id));
+  const sameName = new Map<string, ExtractionEntry[]>();
+  for (const entry of entries) sameName.set(entry.fileName, [...(sameName.get(entry.fileName) ?? []), entry]);
+  for (const group of sameName.values())
+    group.forEach((entry, index) => Object.assign(entry, { copies: group.length, copyNumber: group.length - index }));
   return {
     extractions: entries.slice((page - 1) * pageSize, page * pageSize),
     total: entries.length,
