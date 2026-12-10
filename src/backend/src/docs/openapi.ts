@@ -77,8 +77,8 @@ export const openApiDocument = {
       parameters: [documentId],
       delete: {
         tags: ["Extrações"], summary: "Mover a extração para a lixeira",
-        requestBody: body({ type: "object", properties: { expectedRevisions: { type: "object", additionalProperties: { type: "integer" }, description: "Versões vistas na tela, para não apagar edições de outra aba." } } }, false),
-        responses: { 200: json(anyObject), ...errors(404, 409) },
+        requestBody: body({ type: "object", required: ["expectedRevisions"], properties: { expectedRevisions: { type: "array", description: "Uma entrada por questão, com a revisão vista na tela, para não apagar edições de outra aba.", items: { type: "object", required: ["id", "revision"], properties: { id: { type: "string" }, revision: { type: "string" } } } } } }),
+        responses: { 200: json(anyObject), ...errors(400, 404, 409) },
       },
     },
     "/documents/{documentId}/restore": {
