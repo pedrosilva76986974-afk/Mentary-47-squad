@@ -1128,3 +1128,5 @@ details > summary { padding-block: 6px; }
 .unsaved-badge--ai { background: var(--ai-bg); color: var(--ai); }
 /* Alto contraste do Windows: texto com background-clip ficaria transparente (sumiria). */
 @media (forced-colors: active) { .page-header h1 { background: none; color: CanvasText; -webkit-text-fill-color: CanvasText; } }
+.bank-refresh { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 4px 0 12px; }
+.bank-refresh p { margin: 0; }

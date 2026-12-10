@@ -238,14 +238,20 @@ export function QuestionBank() {
           {selectionBusy && <span role="status">Validando seleção…</span>}
         </div>
         {error && <p role="alert">{error}</p>}
-        <p role="status" aria-live="polite">
-          {loading ? "Consultando questões…" : plural(result.total, "questão encontrada", "questões encontradas")}
-        </p>
+        <div className="bank-refresh">
+          <p role="status" aria-live="polite">
+            {loading ? "Consultando questões…" : plural(result.total, "questão encontrada", "questões encontradas")}
+            {query && <span className="muted"> · Filtros ativos podem ocultar questões recém-aprovadas.</span>}
+          </p>
+          <button type="button" disabled={loading} onClick={() => setAttempt((value) => value + 1)}>
+            Atualizar banco
+          </button>
+        </div>
         {!loading && !result.questions.length && !error && (
           <p>Nenhuma questão corresponde aos filtros. Altere a pesquisa ou aprove questões na revisão.</p>
         )}
-        {!loading &&
-          result.questions.map((question, index) => (
+        {/* A lista anterior continua na tela enquanto a nova consulta chega. */}
+        {result.questions.map((question, index) => (
             <article className="bank-question" key={question.id}>
               <label className="bank-select-label">
                 <input
