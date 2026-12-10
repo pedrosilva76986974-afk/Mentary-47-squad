@@ -1122,6 +1122,9 @@ details > summary { padding-block: 6px; }
 .question-actions--bar button:first-of-type { grid-column: auto; }
 .question-actions__hint { grid-column: 1 / -1; margin: 0; font-size: 13px; color: var(--warning); }
 @media (max-width: 720px) { .question-actions--bar { grid-template-columns: 1fr 1fr; } }
+.question-navigation__keys { margin: -4px 0 12px; color: var(--text-3); font-size: 12px; }
+.question-navigation__keys kbd { padding: 1px 5px; border: 1px solid var(--border-strong); border-radius: 4px; background: var(--surface-2); font-family: inherit; font-size: 12px; color: var(--text-2); }
+@media (pointer: coarse) { .question-navigation__keys { display: none; } }
 .unsaved-badge--ai { background: var(--ai-bg); color: var(--ai); }
 /* Alto contraste do Windows: texto com background-clip ficaria transparente (sumiria). */
 @media (forced-colors: active) { .page-header h1 { background: none; color: CanvasText; -webkit-text-fill-color: CanvasText; } }

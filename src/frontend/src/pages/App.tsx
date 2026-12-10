@@ -102,6 +102,25 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
   const [selectedQuestion, setSelectedQuestion] = useState(0);
   useEffect(() => setFeedback(null), [selectedQuestion]);
   useEffect(() => setSelectedQuestion(0), [result?.origin.id]);
+  // Atalhos da revisão: Ctrl/⌘+S salva a questão aberta; Alt+PgDn/PgUp troca de questão.
+  const shortcuts = useRef<(event: KeyboardEvent) => void>(() => {});
+  shortcuts.current = (event) => {
+    if (!active || mode !== "review" || !result?.questions.length || document.querySelector("dialog[open]")) return;
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "s") {
+      event.preventDefault();
+      const question = result.questions[selectedQuestion];
+      if (question) void saveQuestion(question);
+    } else if (event.altKey && !event.ctrlKey && !event.metaKey && (event.key === "PageDown" || event.key === "PageUp")) {
+      event.preventDefault();
+      const last = result.questions.length - 1;
+      setSelectedQuestion((n) => Math.min(Math.max(n + (event.key === "PageDown" ? 1 : -1), 0), last));
+    }
+  };
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => shortcuts.current(event);
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, []);
   const [busy, setBusy] = useState(false);
   const [showProcessingHint, setShowProcessingHint] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -796,6 +815,7 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
                   <button
                     type="button"
                     disabled={selectedQuestion === 0}
+                    aria-keyshortcuts="Alt+PageUp"
                     onClick={() => setSelectedQuestion((n) => n - 1)}
                   >
                     Anterior
@@ -824,11 +844,15 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
                   <button
                     type="button"
                     disabled={selectedQuestion === result.questions.length - 1}
+                    aria-keyshortcuts="Alt+PageDown"
                     onClick={() => setSelectedQuestion((n) => n + 1)}
                   >
                     Próxima
                   </button>
                 </nav>
+                <p className="question-navigation__keys">
+                  Atalhos: <kbd>Ctrl</kbd>+<kbd>S</kbd> salva · <kbd>Alt</kbd>+<kbd>PgDn</kbd> / <kbd>Alt</kbd>+<kbd>PgUp</kbd> troca de questão
+                </p>
                 {result.questions
                   .map((question, index) => ({ question, index }))
                   .filter(({ index }) => index === selectedQuestion)
@@ -1099,6 +1123,7 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
                               type="button"
                               onClick={() => void saveQuestion(question)}
                               disabled={savingQuestion !== null}
+                              aria-keyshortcuts="Control+S"
                             >
                               {savingQuestion === question.id ? "Salvando…" : "Salvar alterações"}
                             </button>
