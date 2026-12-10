@@ -13,7 +13,7 @@ Referência: [site principal da Mentary](https://mentary.com.br/), inspecionado 
 
 ## Arquivos e manutenção
 
-`src/frontend/brand.css` concentra fontes, cores, superfícies e ajustes de identidade. É carregado depois de `styles.css`, que mantém as regras de estrutura e layout. `BrandIcon.tsx` fornece símbolos decorativos em SVG; não adiciona biblioteca de ícones nem requisições externas.
+`src/frontend/styles.css` é a única folha de estilo do app (importada em `src/main.tsx`): declara as fontes, os tokens de cor e superfície no `:root` (por exemplo `--action` para botões com texto branco) e as regras de layout. `BrandIcon.tsx` fornece símbolos decorativos em SVG; não adiciona biblioteca de ícones nem requisições externas.
 
 As fontes são servidas localmente em `src/frontend/public/assets/fonts`, com preload no HTML. Arquivos de origem:
 
