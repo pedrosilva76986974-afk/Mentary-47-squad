@@ -27,7 +27,7 @@ function Column({ title, level, noun, items, parentId, selected, onSelect, count
   selected?: string | undefined;
   onSelect?: (id: string) => void;
   count?: (id: string) => string;
-  run: (action: () => Promise<void>) => Promise<boolean>;
+  run: (action: () => Promise<void>, done?: string) => Promise<boolean>;
   warning: string;
   hint?: string | undefined;
 }) {
@@ -43,7 +43,7 @@ function Column({ title, level, noun, items, parentId, selected, onSelect, count
     if (!name || blocked || saving) return;
     setSaving(true);
     const url = level === "schools" ? "/schools" : `/schools/${level}/${parentId}`;
-    if (await run(() => send(url, "POST", name))) setDraft("");
+    if (await run(() => send(url, "POST", name), `${name} adicionado ao cadastro.`)) setDraft("");
     setSaving(false);
   }
 
@@ -105,7 +105,7 @@ function Column({ title, level, noun, items, parentId, selected, onSelect, count
           onCancel={() => setPending(null)}
           onConfirm={async () => {
             setSaving(true);
-            await run(() => send(`/schools/${level}/item/${pending.item.id}`, "DELETE"));
+            await run(() => send(`/schools/${level}/item/${pending.item.id}`, "DELETE"), `${pending.item.name} excluído do cadastro.`);
             setSaving(false);
             setPending(null);
           }}
@@ -123,7 +123,7 @@ function Column({ title, level, noun, items, parentId, selected, onSelect, count
           onCancel={() => setPending(null)}
           onConfirm={async () => {
             setSaving(true);
-            const ok = await run(() => send(`/schools/${level}/item/${pending.item.id}`, "PATCH", newName.trim()));
+            const ok = await run(() => send(`/schools/${level}/item/${pending.item.id}`, "PATCH", newName.trim()), `Nome alterado para ${newName.trim()}.`);
             setSaving(false);
             if (ok) setPending(null);
           }}
@@ -141,6 +141,7 @@ function Column({ title, level, noun, items, parentId, selected, onSelect, count
 function Registry() {
   const [schools, setSchools] = useState<School[] | null>(null);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [schoolId, setSchoolId] = useState("");
   const [classId, setClassId] = useState("");
 
@@ -154,11 +155,13 @@ function Registry() {
     void load().catch(fail);
   }, [load]);
 
-  async function run(action: () => Promise<void>) {
+  async function run(action: () => Promise<void>, done?: string) {
     setError("");
+    setNotice("");
     try {
       await action();
       await load();
+      if (done) setNotice(done);
       return true;
     } catch (reason) {
       fail(reason);
@@ -171,6 +174,8 @@ function Registry() {
 
   return (
     <>
+      {/* Leitores de tela anunciam o resultado de adicionar, renomear ou excluir. */}
+      <p className="sr-only" role="status">{notice}</p>
       {error && (
         <Alert tone="danger" title="Não foi possível concluir">
           {error} <button type="button" className="link" onClick={() => void run(async () => {})}>Atualizar</button>
