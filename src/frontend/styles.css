@@ -1123,3 +1123,5 @@ details > summary { padding-block: 6px; }
 .question-actions__hint { grid-column: 1 / -1; margin: 0; font-size: 13px; color: var(--warning); }
 @media (max-width: 720px) { .question-actions--bar { grid-template-columns: 1fr 1fr; } }
 .unsaved-badge--ai { background: var(--ai-bg); color: var(--ai); }
+/* Alto contraste do Windows: texto com background-clip ficaria transparente (sumiria). */
+@media (forced-colors: active) { .page-header h1 { background: none; color: CanvasText; -webkit-text-fill-color: CanvasText; } }
