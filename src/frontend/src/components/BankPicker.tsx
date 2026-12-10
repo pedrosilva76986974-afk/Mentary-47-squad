@@ -3,6 +3,7 @@ import { SaebFilter } from "./SaebFilter.js";
 import { readApiResponse } from "../utils/api-response.js";
 import { assessmentFromBank } from "../utils/assessment-from-bank.js";
 import type { AssessmentInput } from "../types/assessment.js";
+import { plural } from "../utils/plural.js";
 
 type BankSeed = Parameters<typeof assessmentFromBank>[0][number];
 type Item = BankSeed & { pedagogy?: { discipline?: string; grade?: string; topic?: string } };
@@ -133,7 +134,7 @@ export function BankPicker({ usedIds, remaining, onAdd }: {
         </button>
       </div>
       <p role="status">
-        {loading ? "Consultando o banco…" : result && `${result.total} questão(ões) encontrada(s)`}
+        {loading ? "Consultando o banco…" : result && plural(result.total, "questão encontrada", "questões encontradas")}
       </p>
       {notice && <p role="status" className="feedback success">{notice}</p>}
       {error && <p role="alert" className="feedback error">{error}</p>}

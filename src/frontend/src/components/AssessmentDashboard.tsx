@@ -11,6 +11,7 @@ import {
 import { AssessmentAlerts, AssessmentHistory } from "./AssessmentInsights.js";
 import { BrandIcon } from "./BrandIcon.js";
 import { useRegistryNames } from "../lib/registry.js";
+import { plural } from "../utils/plural.js";
 
 function AssessmentResultTable({
   title,
@@ -335,7 +336,7 @@ export function AssessmentDashboard({
               <p className="dashboard-eyebrow">PONTOS PARA ACOMPANHAR</p>
               <h3>
                 {attention.length
-                  ? `${attention.length} ${dimension === "skills" ? "habilidade(s)" : "descritor(es)"} abaixo da referência`
+                  ? `${dimension === "skills" ? plural(attention.length, "habilidade", "habilidades") : plural(attention.length, "descritor", "descritores")} abaixo da referência`
                   : "Nenhum item abaixo da referência"}
               </h3>
               <p>

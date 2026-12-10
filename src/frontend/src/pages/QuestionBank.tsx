@@ -10,6 +10,7 @@ import { questionIllustrations } from "../utils/question-illustrations.js";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { PageHeader } from "../components/ui.js";
 import { readApiResponse } from "../utils/api-response.js";
+import { plural } from "../utils/plural.js";
 type BankQuestion = {
   id: string;
   prompt: string;
@@ -238,7 +239,7 @@ export function QuestionBank() {
         </div>
         {error && <p role="alert">{error}</p>}
         <p role="status" aria-live="polite">
-          {loading ? "Consultando questões…" : `${result.total} questão(ões) encontrada(s)`}
+          {loading ? "Consultando questões…" : plural(result.total, "questão encontrada", "questões encontradas")}
         </p>
         {!loading && !result.questions.length && !error && (
           <p>Nenhuma questão corresponde aos filtros. Altere a pesquisa ou aprove questões na revisão.</p>

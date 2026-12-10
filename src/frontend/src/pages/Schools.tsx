@@ -3,6 +3,7 @@ import { Alert, EmptyState, PageHeader, Panel, Skeleton } from "../components/ui
 import { ConfirmDialog } from "../components/ConfirmDialog.js";
 import { readApiResponse } from "../utils/api-response.js";
 import { Classes } from "./Classes.js";
+import { plural } from "../utils/plural.js";
 
 type Item = { id: string; name: string };
 type SchoolClass = Item & { students: Item[] };
@@ -184,14 +185,14 @@ function Registry() {
             <Column
               title="Escolas" level="schools" noun="escola" items={schools} selected={school?.id} run={run}
               onSelect={(id) => { setSchoolId(id); setClassId(""); }}
-              count={(id) => `${schools.find((item) => item.id === id)?.classes.length ?? 0} turma(s)`}
+              count={(id) => plural(schools.find((item) => item.id === id)?.classes.length ?? 0, "turma", "turmas")}
               warning="As turmas e os alunos dessa escola também serão excluídos."
             />
             <Column
               key={`classes-${school?.id}`}
               title="Turmas" level="classes" noun="turma" items={school?.classes ?? []} parentId={school?.id}
               selected={schoolClass?.id} onSelect={setClassId} run={run}
-              count={(id) => `${school?.classes.find((item) => item.id === id)?.students.length ?? 0} aluno(s)`}
+              count={(id) => plural(school?.classes.find((item) => item.id === id)?.students.length ?? 0, "aluno", "alunos")}
               warning="Os alunos dessa turma também serão excluídos."
               hint={school ? undefined : "Cadastre uma escola primeiro."}
             />

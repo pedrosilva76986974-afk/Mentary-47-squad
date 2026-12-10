@@ -67,7 +67,7 @@ test("POST /documents extracts text from a digital PDF", async () => {
   assert.equal(response.body.status, "pending_review");
   assert.equal(response.body.method, "pdf-text");
   assert.equal(response.body.pages, 1);
-  assert.match(response.body.message, /2 questão/);
+  assert.match(response.body.message, /2 questões foram identificadas/);
   assert.equal(response.body.origin.fileName, "exam.pdf");
   assert.match(response.body.origin.sha256, /^[a-f0-9]{64}$/);
   assert.equal(response.body.questionCount, 2);

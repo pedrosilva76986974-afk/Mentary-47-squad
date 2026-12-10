@@ -6,6 +6,7 @@ import { GAP_THRESHOLD, aggregate, formatDate, mergeGroups, useAssessmentData } 
 import { useRegistryNames } from "../lib/registry.js";
 import { useDocumentHistory } from "../lib/document-history.js";
 import { Link } from "../lib/router.js";
+import { plural } from "../utils/plural.js";
 
 function useBankTotal() {
   const [total, setTotal] = useState<number | null>(null);
@@ -161,7 +162,7 @@ export function Dashboard() {
         ) : (
           <ul className="timeline">
             {[
-              ...history.map((item) => ({ key: `d-${item.id}`, date: item.updatedAt, icon: "file" as const, text: `${item.fileName} — ${item.questionCount} questão(ões) extraída(s)`, to: `/revisao?review=${encodeURIComponent(item.id)}` })),
+              ...history.map((item) => ({ key: `d-${item.id}`, date: item.updatedAt, icon: "file" as const, text: `${item.fileName} — ${plural(item.questionCount, "questão extraída", "questões extraídas")}`, to: `/revisao?review=${encodeURIComponent(item.id)}` })),
               ...(applications ?? []).map((item) => ({ key: `a-${item.id}`, date: item.appliedAt, icon: "assessment" as const, text: `${item.title} — ${names.classLabel(item.schoolId, item.classId)}, ${percent(item.summary.percentage)} de acertos`, to: `/avaliacoes?id=${encodeURIComponent(item.id)}` })),
             ]
               .sort((a, b) => b.date.localeCompare(a.date))

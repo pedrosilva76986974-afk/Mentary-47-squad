@@ -3,6 +3,7 @@ import { Alert, BarList, EmptyState, Panel, Skeleton, StatCard, percent, perform
 import { aggregate, classKey, formatDate, mergeGroups, useAssessmentData, type Application } from "../lib/assessments.js";
 import { Link } from "../lib/router.js";
 import { useRegistryNames } from "../lib/registry.js";
+import { plural } from "../utils/plural.js";
 
 type ClassGroup = { key: string; schoolId: string; classId: string; applications: Application[] };
 
@@ -58,7 +59,7 @@ export function Classes() {
                     <button type="button" className={`select-list__item${active ? " is-active" : ""}`} onClick={() => setSelected(item.key)}>
                       <span>
                         <strong>{names.class(item.classId)}</strong>
-                        <small>{names.school(item.schoolId)} · {item.applications.length} aplicação(ões)</small>
+                        <small>{names.school(item.schoolId)} · {plural(item.applications.length, "aplicação", "aplicações")}</small>
                       </span>
                       <span className={`pill pill--${performanceTone(summary.percentage)}`}>{percent(summary.percentage)}</span>
                     </button>

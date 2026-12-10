@@ -4,6 +4,7 @@ import { GAP_THRESHOLD, aggregate, classKey, formatDate, mergeGroups, useAssessm
 import { Link } from "../lib/router.js";
 import { useRegistryNames } from "../lib/registry.js";
 import { MIN_RESPONSES, questionQuality } from "../utils/question-quality.js";
+import { plural } from "../utils/plural.js";
 
 function useFiltered(details: ApplicationDetail[] | null, classFilter: string) {
   return useMemo(() => (details ?? []).filter((detail) => !classFilter || classKey(detail) === classFilter), [details, classFilter]);
@@ -121,7 +122,7 @@ export function Performance() {
           <StatCard label="Percentual de acertos" value={percent(summary.percentage)} tone={performanceTone(summary.percentage)} icon="check" />
           <StatCard label="Percentual de erros" value={percent(summary.total ? (summary.incorrect / summary.total) * 100 : 0)} icon="close" />
           <StatCard label="Em branco" value={percent(summary.total ? (summary.omitted / summary.total) * 100 : 0)} icon="info" />
-          <StatCard label="Respostas analisadas" value={summary.total.toLocaleString("pt-BR")} hint={`${filtered.length} aplicação(ões)`} icon="assessment" />
+          <StatCard label="Respostas analisadas" value={summary.total.toLocaleString("pt-BR")} hint={plural(filtered.length, "aplicação", "aplicações")} icon="assessment" />
         </div>
         <div className="grid grid--2">
           <Panel title="Desempenho por turma"><BarList items={byClass} /></Panel>

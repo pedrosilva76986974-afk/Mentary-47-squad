@@ -153,7 +153,7 @@ async function saveReviewResult(
     documentId: origin.id,
     status: hasQuestions ? "pending_review" : "no_questions",
     message: hasQuestions
-      ? `${questions.length} questão(ões) foram identificadas e aguardam revisão.`
+      ? `${questions.length === 1 ? "1 questão foi identificada e aguarda" : `${questions.length} questões foram identificadas e aguardam`} revisão.`
       : "Documento processado, mas nenhuma questão identificável foi encontrada.",
     origin,
     processedAt: new Date().toISOString(),
@@ -403,7 +403,7 @@ export async function mergePageStructure(
     review.questions.sort((left, right) => (left.pageStart ?? Infinity) - (right.pageStart ?? Infinity)
       || (left.number ?? Infinity) - (right.number ?? Infinity));
     review.status = "pending_review";
-    review.message = `${review.questions.length} questão(ões) foram identificadas e aguardam revisão.`;
+    review.message = `${review.questions.length === 1 ? "1 questão foi identificada e aguarda" : `${review.questions.length} questões foram identificadas e aguardam`} revisão.`;
     signal.throwIfAborted();
     normalizeReviewResult(review);
     if (isDatabaseConfigured()) {

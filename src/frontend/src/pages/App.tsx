@@ -23,6 +23,7 @@ import { QuestionContentEditor } from "../components/QuestionContentEditor.js";
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from "react";
 import { getMissingAnswerMessage, getResponseTypeLabel } from "../utils/question-presentation.js";
 import { readApiResponse } from "../utils/api-response.js";
+import { plural } from "../utils/plural.js";
 
 const MAX_FILE_SIZE = 20 * 1024 * 1024;
 const supportedFormats = {
@@ -740,11 +741,11 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
                       <span className="history-item__body">
                         <strong title={entry.fileName}>{entry.fileName}</strong>
                         <span>
-                          {entry.questionCount} questão(ões) · {entry.pages} pág.
+                          {plural(entry.questionCount, "questão", "questões")} · {entry.pages} pág.
                         </span>
                       </span>
                       {entry.pending > 0 ? (
-                        <span className="badge badge--warning">{entry.pending} pendente(s)</span>
+                        <span className="badge badge--warning">{plural(entry.pending, "pendente", "pendentes")}</span>
                       ) : entry.questionCount > 0 ? (
                         <span className="badge badge--success">Revisado</span>
                       ) : (
@@ -778,7 +779,7 @@ function App({ active = true, mode = "upload", reviewId, onExtracted }: AppProps
                 <p className="review-summary">
                   {result.questionCount === 0
                     ? "Não encontramos questões neste documento."
-                    : `${result.questionCount} questão(ões) encontradas · ${result.pages} página(s)`}
+                    : `${plural(result.questionCount, "questão encontrada", "questões encontradas")} · ${plural(result.pages, "página", "páginas")}`}
                 </p>
               </div>
             </div>
