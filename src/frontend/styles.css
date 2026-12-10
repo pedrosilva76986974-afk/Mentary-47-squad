@@ -55,6 +55,9 @@
   line-height: 1.5;
   color: var(--text);
   background: var(--bg);
+  /* Tema escuro também nos controles nativos: barras de rolagem, listas de select, calendário. */
+  color-scheme: dark;
+  scrollbar-color: rgba(254, 254, 255, 0.28) transparent;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
