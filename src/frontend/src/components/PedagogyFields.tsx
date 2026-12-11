@@ -1,8 +1,11 @@
 import type { Question } from "../types/review.js";
-import { useEffect, useState } from "react";
+import type { Ref } from "react";
+import { useSaebLevels } from "../utils/saeb.js";
+import { BnccSkillEditor, type BnccSkillEditorHandle } from "./BnccSkills.js";
 
 type Pedagogy = NonNullable<Question["pedagogy"]>;
 type Props = {
+  bnccEditorRef?: Ref<BnccSkillEditorHandle>;
   pedagogy: Pedagogy;
   onChange: (change: Partial<Pedagogy>) => void;
 };
@@ -18,19 +21,9 @@ const detailFields = [
   { key: "topic", label: "Tema" },
 ] as const;
 
-function parseBnccText(value: string): string[] {
-  return value.split(",").map(item => item.trim()).filter(Boolean);
-}
-
-export function PedagogyFields({ pedagogy, onChange }: Props) {
-  // Preserve a comma while typing the next code; normalize only on blur or save.
-  const [bnccText, setBnccText] = useState(() => pedagogy.bnccSkills?.join(", ") ?? "");
-  useEffect(() => {
-    const stored = pedagogy.bnccSkills ?? [];
-    if (JSON.stringify(stored) !== JSON.stringify(parseBnccText(bnccText))) {
-      setBnccText(stored.join(", "));
-    }
-  }, [pedagogy.bnccSkills, bnccText]);
+export function PedagogyFields({ pedagogy, onChange, bnccEditorRef }: Props) {
+  const saeb = useSaebLevels(pedagogy.discipline, pedagogy.grade);
+  const chosen = saeb.find((level) => level.id === pedagogy.saebLevel);
   function textField(field: { key: Exclude<keyof Pedagogy, "bnccSkills" | "difficulty">; label: string }) {
     return (
       <label className="question-edit-field" key={field.key}>
@@ -48,19 +41,34 @@ export function PedagogyFields({ pedagogy, onChange }: Props) {
       {primaryFields.map(textField)}
       <div className="pedagogy-fields">
         {detailFields.map(textField)}
-        <label className="question-edit-field">
-          <span>Habilidades BNCC (separadas por vírgula)</span>
-          <input
-            value={bnccText}
-            onChange={(event) => {
-              const value = event.currentTarget.value;
-              setBnccText(value);
-              onChange({ bnccSkills: parseBnccText(value) });
-            }}
-            onBlur={() => setBnccText(pedagogy.bnccSkills?.join(", ") ?? "")}
-          />
-        </label>
+        <BnccSkillEditor
+          ref={bnccEditorRef}
+          selected={pedagogy.bnccSkills ?? []}
+          onChange={(bnccSkills) => onChange({ bnccSkills })}
+        />
         {textField({ key: "descriptor", label: "Descritor" })}
+        {saeb.length ? (
+          <label className="question-edit-field">
+            <span>Nível SAEB</span>
+            <select
+              value={chosen?.id ?? ""}
+              onChange={(event) => onChange({ saebLevel: event.currentTarget.value })}
+            >
+              <option value="">Não definido</option>
+              {saeb.map((level) => (
+                <option key={level.id} value={level.id}>
+                  Nível {level.level} — {level.skills[0]?.slice(0, 70)}
+                </option>
+              ))}
+            </select>
+            {chosen && (
+              <details>
+                <summary>Desempenho {chosen.range}: habilidades do nível</summary>
+                <ul>{chosen.skills.map((skill) => <li key={skill}>{skill}</li>)}</ul>
+              </details>
+            )}
+          </label>
+        ) : (
         <label className="question-edit-field">
           <span>Dificuldade</span>
           <select
@@ -77,6 +85,7 @@ export function PedagogyFields({ pedagogy, onChange }: Props) {
             <option value="hard">Difícil</option>
           </select>
         </label>
+        )}
       </div>
     </>
   );

@@ -2,17 +2,21 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Alert, BarList, EmptyState, PageHeader, Panel, Skeleton, StatCard, percent, performanceTone } from "../components/ui.js";
 import { GAP_THRESHOLD, aggregate, classKey, formatDate, mergeGroups, useAssessmentData, type ApplicationDetail, type Group } from "../lib/assessments.js";
 import { Link } from "../lib/router.js";
+import { useRegistryNames } from "../lib/registry.js";
+import { MIN_RESPONSES, questionQuality } from "../utils/question-quality.js";
+import { plural } from "../utils/plural.js";
 
 function useFiltered(details: ApplicationDetail[] | null, classFilter: string) {
   return useMemo(() => (details ?? []).filter((detail) => !classFilter || classKey(detail) === classFilter), [details, classFilter]);
 }
 
 function ClassFilter({ details, value, onChange }: { details: ApplicationDetail[] | null; value: string; onChange: (value: string) => void }) {
+  const names = useRegistryNames();
   const options = useMemo(() => {
     const map = new Map<string, string>();
-    for (const detail of details ?? []) map.set(classKey(detail), `Turma ${detail.classId} · Escola ${detail.schoolId}`);
+    for (const detail of details ?? []) map.set(classKey(detail), names.classLabel(detail.schoolId, detail.classId));
     return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1], "pt-BR"));
-  }, [details]);
+  }, [details, names]);
   return (
     <label className="field field--inline">
       <span>Turma</span>
@@ -25,17 +29,34 @@ function ClassFilter({ details, value, onChange }: { details: ApplicationDetail[
 }
 
 function Heatmap({ details, dimension }: { details: ApplicationDetail[]; dimension: "skills" | "descriptors" }) {
-  const rows = useMemo(() => mergeGroups(details.flatMap((d) => d.results[dimension])).map((g) => g.id).sort(), [details, dimension]);
-  const columns = details.slice(0, 8);
-  if (!rows.length || columns.length < 2) return <p className="muted">O mapa de calor aparece com ao menos duas aplicações que tenham {dimension === "skills" ? "habilidades" : "descritores"} classificados.</p>;
+  const names = useRegistryNames();
+  const label = dimension === "skills" ? "habilidades BNCC" : "descritores SAEB";
+  // Só entram como colunas as aplicações que têm a dimensão classificada; senão a tabela vira uma grade de "—".
+  const classified = useMemo(() => details.filter((d) => d.results[dimension].some((g) => g.total > 0)), [details, dimension]);
+  const columns = classified.slice(0, 8);
+  const rows = useMemo(() => mergeGroups(classified.slice(0, 8).flatMap((d) => d.results[dimension])).map((g) => g.id).sort(), [classified, dimension]);
+  const skipped = details.length - classified.length;
+  if (columns.length < 2) {
+    return (
+      <EmptyState
+        icon="chart"
+        title={columns.length ? `Só 1 aplicação tem ${label}` : `Nenhuma aplicação tem ${label}`}
+        action={<Link to="/banco" className="button button--secondary">Classificar questões no Banco</Link>}
+      >
+        O mapa compara o acerto de cada habilidade entre aplicações, então precisa de pelo menos duas com {label} nas questões.
+        {skipped > 0 && ` ${skipped} ${skipped === 1 ? "aplicação não tem" : "aplicações não têm"} questões classificadas.`}
+      </EmptyState>
+    );
+  }
   return (
     <div className="table-wrap">
+      {skipped > 0 && <p className="muted heatmap__note">{skipped} {skipped === 1 ? "aplicação ficou" : "aplicações ficaram"} de fora por não ter {label} nas questões.{classified.length > 8 ? ` Mostrando as 8 mais recentes de ${classified.length}.` : ""}</p>}
       <table className="heatmap">
         <caption className="sr-only">Percentual de acertos por {dimension === "skills" ? "habilidade" : "descritor"} e aplicação</caption>
         <thead>
           <tr>
             <th scope="col">{dimension === "skills" ? "Habilidade" : "Descritor"}</th>
-            {columns.map((c) => <th scope="col" key={c.id} title={c.title}>{c.classId}<small>{formatDate(c.appliedAt)}</small></th>)}
+            {columns.map((c) => <th scope="col" key={c.id} title={`${c.title} · ${names.classLabel(c.schoolId, c.classId)}`}>{names.class(c.classId)}<small>{formatDate(c.appliedAt)}</small></th>)}
           </tr>
         </thead>
         <tbody>
@@ -76,17 +97,18 @@ function StateWrapper({ error, loading, empty, retry, children }: { error: strin
 export function Performance() {
   const { applications, details, error, truncated, retry } = useAssessmentData(true);
   const [classFilter, setClassFilter] = useState("");
+  const names = useRegistryNames();
   const filtered = useFiltered(details, classFilter);
   const summary = aggregate(filtered.map((d) => ({ summary: d.results.summary })));
   const byClass = useMemo(() => {
     const map = new Map<string, { label: string; groups: ApplicationDetail[] }>();
     for (const d of details ?? []) {
-      const entry = map.get(classKey(d)) ?? { label: `Turma ${d.classId}`, groups: [] };
+      const entry = map.get(classKey(d)) ?? { label: names.class(d.classId), groups: [] };
       entry.groups.push(d);
       map.set(classKey(d), entry);
     }
     return [...map.entries()].map(([id, v]) => ({ id, label: v.label, value: aggregate(v.groups.map((g) => ({ summary: g.results.summary }))).percentage }));
-  }, [details]);
+  }, [details, names]);
   const skills = mergeGroups(filtered.flatMap((d) => d.results.skills)).sort((a, b) => a.percentage - b.percentage);
   const descriptors = mergeGroups(filtered.flatMap((d) => d.results.descriptors)).sort((a, b) => a.percentage - b.percentage);
   const toBars = (groups: Group[]) => groups.map((g) => ({ id: g.id, label: g.id, value: g.percentage, detail: `${g.correct}/${g.total} acertos` }));
@@ -100,7 +122,7 @@ export function Performance() {
           <StatCard label="Percentual de acertos" value={percent(summary.percentage)} tone={performanceTone(summary.percentage)} icon="check" />
           <StatCard label="Percentual de erros" value={percent(summary.total ? (summary.incorrect / summary.total) * 100 : 0)} icon="close" />
           <StatCard label="Em branco" value={percent(summary.total ? (summary.omitted / summary.total) * 100 : 0)} icon="info" />
-          <StatCard label="Respostas analisadas" value={summary.total.toLocaleString("pt-BR")} hint={`${filtered.length} aplicação(ões)`} icon="assessment" />
+          <StatCard label="Respostas analisadas" value={summary.total.toLocaleString("pt-BR")} hint={plural(filtered.length, "aplicação", "aplicações")} icon="assessment" />
         </div>
         <div className="grid grid--2">
           <Panel title="Desempenho por turma"><BarList items={byClass} /></Panel>
@@ -109,14 +131,42 @@ export function Performance() {
         <div className="grid grid--2">
           <Panel title="Desempenho por descritor SAEB"><BarList items={toBars(descriptors)} empty="Nenhum descritor associado às questões." /></Panel>
           <Panel title="Comparação entre avaliações" description="Resultados descritivos: aplicações com questões diferentes não medem necessariamente a mesma aprendizagem.">
-            <BarList items={filtered.slice(0, 10).map((d) => ({ id: d.id, label: `${d.title} · ${formatDate(d.appliedAt)}`, value: d.results.summary.percentage, detail: `Turma ${d.classId}` }))} />
+            <BarList items={filtered.slice(0, 10).map((d) => ({ id: d.id, label: `${d.title} · ${formatDate(d.appliedAt)}`, value: d.results.summary.percentage, detail: names.class(d.classId) }))} />
           </Panel>
         </div>
         <Panel title="Mapa de calor por habilidade" description="Acertos por habilidade em cada aplicação (até 8 aplicações).">
           <Heatmap details={filtered} dimension="skills" />
         </Panel>
+        <QuestionQuality details={filtered} />
       </StateWrapper>
     </div>
+  );
+}
+
+function QuestionQuality({ details }: { details: ApplicationDetail[] }) {
+  const flagged = details.flatMap((detail) => detail.results.questions.map((question, index) => ({
+    key: `${detail.id}-${question.id}`, detail, number: index + 1, question, flags: questionQuality(question),
+  }))).filter((item) => item.flags.length);
+  return (
+    <Panel
+      title="Qualidade das questões"
+      description={`Questões com comportamento fora do esperado em cada aplicação (a partir de ${MIN_RESPONSES} respostas). A discriminação compara os 27% com mais e com menos acertos na prova.`}
+    >
+      {!flagged.length ? <p className="muted">Nenhuma questão com comportamento fora do esperado.</p> : (
+        <ul className="gap-questions">
+          {flagged.slice(0, 20).map(({ key, detail, number, question, flags }) => (
+            <li key={key}>
+              <div className="gap-questions__head">
+                <strong>Questão {number} · {detail.title}</strong>
+                <span className={`pill pill--${performanceTone(question.percentage)}`}>{percent(question.percentage)}</span>
+              </div>
+              {question.prompt && <p className="muted">{question.prompt.length > 160 ? `${question.prompt.slice(0, 160)}…` : question.prompt}</p>}
+              <p>{flags.map((flag) => flag.message).join(" ")}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
   );
 }
 
@@ -164,7 +214,7 @@ export function LearningGaps() {
         </Panel>
         <Panel title="Próximo passo">
           <p className="muted">
-            Para planejar a intervenção, consulte <Link to="/planos">Planos de recomposição</Link> ou selecione questões das habilidades críticas no <Link to="/banco">Banco de questões</Link>.
+            Para planejar a intervenção, gere um <Link to="/planos">plano de recomposição</Link> ou selecione questões das habilidades críticas no <Link to="/banco">Banco de questões</Link>.
           </p>
         </Panel>
       </StateWrapper>

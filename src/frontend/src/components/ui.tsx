@@ -61,8 +61,9 @@ export function Badge({ tone = "neutral", children }: { tone?: "neutral" | "succ
 
 export function Skeleton({ lines = 3 }: { lines?: number }) {
   return (
-    <div className="skeleton" aria-hidden="true">
-      {Array.from({ length: lines }, (_, index) => <span key={index} style={{ width: `${90 - index * 15}%` }} />)}
+    <div className="skeleton" role="status">
+      <p className="sr-only">Carregando…</p>
+      {Array.from({ length: lines }, (_, index) => <span key={index} aria-hidden="true" style={{ width: `${90 - index * 15}%` }} />)}
     </div>
   );
 }

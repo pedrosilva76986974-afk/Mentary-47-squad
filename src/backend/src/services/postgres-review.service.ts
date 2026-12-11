@@ -52,8 +52,8 @@ async function writeReviewResult(result: ReviewResult, insertOnly: boolean): Pro
     const inserted = await client.query(
       `INSERT INTO extrator.review_documents (
         document_id, status, message, origin, processed_at, page_count,
-        extraction_method, source_text, identification
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        extraction_method, source_text, identification, deleted_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
       ON CONFLICT (document_id) ${
         insertOnly
           ? "DO NOTHING"
@@ -79,6 +79,7 @@ async function writeReviewResult(result: ReviewResult, insertOnly: boolean): Pro
         result.method,
         result.sourceText,
         JSON.stringify(result.identification ?? null),
+        result.deletedAt ?? null,
       ],
     );
     if (insertOnly && !inserted.rowCount) {
@@ -177,6 +178,7 @@ async function readReviewSnapshot(client: PoolClient, documentId: string): Promi
 
   return {
     documentId: String(document.document_id),
+    ...(document.deleted_at ? {deletedAt:new Date(String(document.deleted_at)).toISOString()} : {}),
     status: document.status as ReviewResult["status"],
     message: String(document.message),
     origin: document.origin as ReviewResult["origin"],

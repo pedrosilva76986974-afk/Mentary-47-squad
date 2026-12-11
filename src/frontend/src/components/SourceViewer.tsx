@@ -9,13 +9,15 @@ type Props = {
   pageEnd: number | null;
   visualReferences?: Question["visualReferences"];
   questionLabel: string;
+  compact?: boolean;
 };
 
 /** Full-page view of the original document beside the review form, with the question's origin highlighted. */
-export function SourceViewer({ documentId, pages, pageStart, pageEnd, visualReferences, questionLabel }: Props) {
+export function SourceViewer({ documentId, pages, pageStart, pageEnd, visualReferences, questionLabel, compact = false }: Props) {
   const initial = pageStart ?? 1;
   const [page, setPage] = useState(initial);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [expanded, setExpanded] = useState(!compact);
   useEffect(() => setPage(pageStart ?? 1), [documentId, pageStart]);
   useEffect(() => setStatus("loading"), [documentId, page]);
 
@@ -25,7 +27,7 @@ export function SourceViewer({ documentId, pages, pageStart, pageEnd, visualRefe
   const src = `/documents/${encodeURIComponent(documentId)}/preview?${new URLSearchParams({ page: String(page), x: "0", y: "0", width: "1", height: "1" })}`;
 
   return (
-    <section className="source-viewer" aria-label="Documento original">
+    <section className={`source-viewer${compact ? " source-viewer--compact" : ""}`} aria-label="Documento original">
       <div className="source-viewer__bar">
         <div className="source-viewer__title">
           <Icon name="file" size={16} />
@@ -53,7 +55,20 @@ export function SourceViewer({ documentId, pages, pageStart, pageEnd, visualRefe
         )}
       </p>
 
-      <div className="source-viewer__canvas">
+      {compact && inQuestion && regions.length > 0 && (
+        <ul className="source-viewer__detected" aria-label="Elementos visuais desta questão">
+          {regions.map((ref, index) => (
+            <li key={index}>{ref.kind === "graphic" ? "Gráfico" : "Imagem"} detectado na página</li>
+          ))}
+        </ul>
+      )}
+
+      {compact && (
+        <button className="source-viewer__toggle" type="button" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
+          {expanded ? "Recolher documento" : "Expandir documento original"}
+        </button>
+      )}
+      {expanded && <div className="source-viewer__canvas">
         {status === "loading" && <div className="source-viewer__loading" aria-hidden="true" />}
         {status === "error" ? (
           <div className="source-viewer__error" role="alert">
@@ -83,7 +98,7 @@ export function SourceViewer({ documentId, pages, pageStart, pageEnd, visualRefe
             ))}
           </div>
         )}
-      </div>
+      </div>}
 
       <a className="source-viewer__open" href={`/documents/${encodeURIComponent(documentId)}/source${pageStart === null ? "" : `#page=${page}`}`} target="_blank" rel="noreferrer">
         Abrir documento completo em nova aba

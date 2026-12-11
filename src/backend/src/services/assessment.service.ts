@@ -1,17 +1,28 @@
 import { randomUUID, createHash } from "node:crypto";
 import { getDatabasePool, isDatabaseConfigured } from "./database.service.js";
 import { DocumentValidationError } from "./document-validation.service.js";
+import { validateRegion, type Region } from "./source-preview.service.js";
 
+type AssessmentIllustration = { documentId: string; page: number; region: Region };
 export type AssessmentInput = {
   externalId: string; schoolId: string; classId: string; title: string; appliedAt: string;
-  questions: Array<{ id: string; prompt: string; alternatives: Array<{ label: string; text: string }>; answerKey: string; bnccSkills?: string[]; descriptor?: string }>;
+  questions: Array<{ id: string; prompt: string; alternatives: Array<{ label: string; text: string }>; answerKey: string; bnccSkills?: string[]; descriptor?: string; illustrations?: AssessmentIllustration[] }>;
   students: Array<{ id: string; answers: Record<string, { answer: string | null; durationMs?: number }> }>;
 };
 type Counts = { correct: number; incorrect: number; omitted: number; total: number; percentage: number; timedResponses: number; totalDurationMs: number; averageDurationMs: number | null };
+/** Versão da regra de cálculo; resultados salvos com versão anterior são recalculados na inicialização. */
+export const ASSESSMENT_RESULTS_VERSION = 3;
 type AssessmentResults = {
+  version: number;
   summary: Counts;
-  students: Array<Counts & { id: string }>;
-  questions: Array<Counts & { id: string; prompt: string; distribution: Record<string, number> }>;
+  /** Estudantes sem nenhuma resposta: ausentes, fora de todas as médias. */
+  absentStudents: number;
+  students: Array<Counts & { id: string; absent?: true }>;
+  /**
+   * discrimination: acerto dos 27% com mais acertos na prova menos o dos 27% com menos (-1 a 1).
+   * null quando há menos de 10 estudantes presentes, pouco para separar os grupos.
+   */
+  questions: Array<Counts & { id: string; prompt: string; answerKey: string; distribution: Record<string, number>; discrimination: number | null }>;
   skills: Array<Counts & { id: string }>;
   descriptors: Array<Counts & { id: string }>;
 };
@@ -19,6 +30,23 @@ function invalid(message: string): never { throw new DocumentValidationError(mes
 function object(value: unknown): value is Record<string, unknown> { return Boolean(value && typeof value === "object" && !Array.isArray(value)); }
 function shortText(value: unknown, field: string, max = 200): asserts value is string {
   if (typeof value !== "string" || !value.trim() || value.length > max) invalid(`Informe ${field}, com até ${max} caracteres.`);
+}
+
+function normalizeIllustrations(value: unknown): AssessmentIllustration[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 20) invalid("Use até 20 ilustrações por questão.");
+  return value.map(figure => {
+    if (!object(figure) || typeof figure.documentId !== "string"
+      || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(figure.documentId)
+      || typeof figure.page !== "number" || !Number.isSafeInteger(figure.page) || figure.page < 1
+      || !object(figure.region)) {
+      invalid("Referência de ilustração inválida.");
+    }
+    const { x, y, width, height } = figure.region as Region;
+    const region = { x, y, width, height };
+    validateRegion(region);
+    return { documentId: figure.documentId.toLowerCase(), page: figure.page, region };
+  });
 }
 
 export function validateAssessment(value: unknown): AssessmentInput {
@@ -62,7 +90,16 @@ export function validateAssessment(value: unknown): AssessmentInput {
   const input = value as unknown as AssessmentInput;
   return {
     externalId: input.externalId.trim(), schoolId: input.schoolId.trim(), classId: input.classId.trim(), title: input.title.trim(), appliedAt: input.appliedAt,
-    questions: input.questions.map(q => ({ id: q.id, prompt: q.prompt, answerKey: q.answerKey.trim().toLocaleUpperCase("pt-BR"), alternatives: q.alternatives.map(a => ({ label: a.label.trim().toLocaleUpperCase("pt-BR"), text: a.text })), ...(q.bnccSkills ? { bnccSkills: q.bnccSkills.map(s => s.trim()) } : {}), ...(q.descriptor ? { descriptor: q.descriptor.trim() } : {}) })),
+    questions: input.questions.map(q => {
+      const illustrations = normalizeIllustrations(q.illustrations);
+      return {
+        id: q.id, prompt: q.prompt, answerKey: q.answerKey.trim().toLocaleUpperCase("pt-BR"),
+        alternatives: q.alternatives.map(a => ({ label: a.label.trim().toLocaleUpperCase("pt-BR"), text: a.text })),
+        ...(q.bnccSkills ? { bnccSkills: q.bnccSkills.map(s => s.trim()) } : {}),
+        ...(q.descriptor ? { descriptor: q.descriptor.trim() } : {}),
+        ...(illustrations.length ? { illustrations } : {}),
+      };
+    }),
     students: input.students.map(s => ({ id: s.id, answers: Object.fromEntries(Object.entries(s.answers).map(([id, a]) => [id, { answer: a.answer?.trim().toLocaleUpperCase("pt-BR") || null, ...(a.durationMs !== undefined ? { durationMs: a.durationMs } : {}) }])) })),
   };
 }
@@ -75,10 +112,13 @@ function add(counts: Counts, outcome: "correct" | "incorrect" | "omitted", durat
 }
 export function processAssessment(input: AssessmentInput): AssessmentResults {
   const summary = empty();
-  const students = input.students.map(s => ({ id: s.id, ...empty() }));
-  const questions = input.questions.map(q => ({ id: q.id, prompt: q.prompt, ...empty(), distribution: Object.fromEntries(q.alternatives.map(a => [a.label, 0])) }));
+  // Como no SAEB, quem não marcou nenhuma alternativa é tratado como ausente, não como 0%.
+  const absent = input.students.map(s => !input.questions.some(q => s.answers[q.id]?.answer));
+  const students: AssessmentResults["students"] = input.students.map((s, i) => ({ id: s.id, ...empty(), ...(absent[i] ? { absent: true as const } : {}) }));
+  const questions = input.questions.map(q => ({ id: q.id, prompt: q.prompt, answerKey: q.answerKey, ...empty(), distribution: Object.fromEntries(q.alternatives.map(a => [a.label, 0])), discrimination: null as number | null }));
   const skills = new Map<string, Counts>(); const descriptors = new Map<string, Counts>();
   for (const [studentIndex, student] of input.students.entries()) for (const [index, question] of input.questions.entries()) {
+    if (absent[studentIndex]) continue;
     const response = student.answers[question.id];
     const answer = response?.answer;
     const outcome = !answer ? "omitted" : answer === question.answerKey ? "correct" : "incorrect";
@@ -87,7 +127,34 @@ export function processAssessment(input: AssessmentInput): AssessmentResults {
     for (const skill of new Set(question.bnccSkills ?? [])) { const counts = skills.get(skill) ?? empty(); add(counts, outcome, response?.durationMs); skills.set(skill, counts); }
     if (question.descriptor) { const counts = descriptors.get(question.descriptor) ?? empty(); add(counts, outcome, response?.durationMs); descriptors.set(question.descriptor, counts); }
   }
-  return { summary, students, questions, skills: [...skills].map(([id, counts]) => ({ id, ...counts })), descriptors: [...descriptors].map(([id, counts]) => ({ id, ...counts })) };
+  // Índice de discriminação: a questão separa quem foi bem de quem foi mal na prova?
+  const present = input.students.flatMap((student, index) => absent[index] ? [] : [{ student, score: students[index]!.correct }]);
+  if (present.length >= 10) {
+    const ranked = present.sort((a, b) => b.score - a.score);
+    const size = Math.max(1, Math.round(ranked.length * 0.27));
+    const upper = ranked.slice(0, size), lower = ranked.slice(-size);
+    const rate = (group: typeof ranked, question: AssessmentInput["questions"][number]) =>
+      group.filter(({ student }) => student.answers[question.id]?.answer === question.answerKey).length / group.length;
+    for (const [index, question] of input.questions.entries())
+      questions[index]!.discrimination = Math.round((rate(upper, question) - rate(lower, question)) * 100) / 100;
+  }
+  return { version: ASSESSMENT_RESULTS_VERSION, summary, absentStudents: absent.filter(Boolean).length, students, questions, skills: [...skills].map(([id, counts]) => ({ id, ...counts })), descriptors: [...descriptors].map(([id, counts]) => ({ id, ...counts })) };
+}
+/** Recalcula aplicações e versões salvas com uma regra de cálculo anterior. */
+export async function recalculateStoredAssessments(): Promise<number> {
+  if (!isDatabaseConfigured()) return 0;
+  let updated = 0;
+  for (const table of ["avaliacoes.aplicacoes", "avaliacoes.revisoes"] as const) {
+    const key = table === "avaliacoes.aplicacoes" ? "id" : "application_id,revision";
+    const rows = await getDatabasePool().query(`SELECT ${key},payload FROM ${table} WHERE COALESCE((results->>'version')::int,1) < $1`, [ASSESSMENT_RESULTS_VERSION]);
+    for (const row of rows.rows) {
+      const results = JSON.stringify(processAssessment(row.payload as AssessmentInput));
+      if (table === "avaliacoes.aplicacoes") await getDatabasePool().query("UPDATE avaliacoes.aplicacoes SET results=$2 WHERE id=$1", [row.id, results]);
+      else await getDatabasePool().query("UPDATE avaliacoes.revisoes SET results=$3 WHERE application_id=$1 AND revision=$2", [row.application_id, row.revision, results]);
+      updated++;
+    }
+  }
+  return updated;
 }
 export class AssessmentConflictError extends Error {}
 function requireDatabase() { if (!isDatabaseConfigured()) invalid("Configure o PostgreSQL para armazenar avaliações."); }
@@ -123,6 +190,6 @@ export async function listAssessments(filters: { schoolId?: string; classId?: st
 export async function getAssessment(id: string) {
   requireDatabase();
   if (!/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(id)) invalid("Aplicação inválida.");
-  const result = await getDatabasePool().query(`SELECT id,external_id AS "externalId",school_id AS "schoolId",class_id AS "classId",title,applied_at::text AS "appliedAt",results FROM avaliacoes.aplicacoes WHERE id=$1`, [id]);
+  const result = await getDatabasePool().query(`SELECT id,external_id AS "externalId",school_id AS "schoolId",class_id AS "classId",title,applied_at::text AS "appliedAt",payload->'questions' AS questions,results,revision FROM avaliacoes.aplicacoes WHERE id=$1`, [id]);
   return result.rows[0];
 }

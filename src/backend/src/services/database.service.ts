@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
+import { SAEB_SCALES } from "./saeb-scales.data.js";
 
 let pool: Pool | undefined;
 let initialization: Promise<void> | undefined;
@@ -19,6 +20,10 @@ function getDatabasePool(): Pool {
     idleTimeoutMillis: 30_000,
     application_name: "mentary-backend",
   });
+  if (!pool.listenerCount("error")) {
+    // Sem isto, um reinício do PostgreSQL derruba a API inteira; o pool reconecta na próxima consulta.
+    pool.on("error", (error) => console.error("Conexão com o PostgreSQL perdida; tentando de novo na próxima consulta.", error.message));
+  }
   return pool;
 }
 
@@ -43,6 +48,13 @@ async function initializeDatabase(): Promise<void> {
         "006_unknown_source_page",
         "007_bank_integrity",
         "008_durable_jobs_and_assessments",
+        "009_assessment_editing_and_settings",
+        "010_extraction_trash",
+        "011_bncc_mec_catalog",
+        "012_school_registry",
+        "013_saeb_scales",
+        "014_recovery_plans",
+        "015_student_assessment_submissions",
       ];
       for (const migrationVersion of migrationVersions) {
         const applied = await connection.query("SELECT version FROM schema_migrations WHERE version = $1", [migrationVersion]);
@@ -53,6 +65,26 @@ async function initializeDatabase(): Promise<void> {
         await connection.query("BEGIN");
         try {
           await connection.query(migration);
+          if (migrationVersion === "011_bncc_mec_catalog") {
+            const data = await readFile(resolve(dirname(migrationPath), "../bncc-mec.json"), "utf8");
+            await connection.query(`
+              INSERT INTO extrator.bncc_skills (code, description, stage, years, component, sheet, row_number)
+              SELECT code, description, stage, years, component, sheet, "row"
+              FROM jsonb_to_recordset($1::jsonb) AS item(
+                code text, description text, stage text, years text, component text, sheet text, "row" integer
+              )
+            `, [data]);
+          }
+          if (migrationVersion === "013_saeb_scales") {
+            const rows = SAEB_SCALES.flatMap(({ id, levels }) => levels.flatMap(({ level, range, skills }) =>
+              skills.map((description, position) => ({ scale: id, level, level_range: range, position, description }))));
+            await connection.query(`
+              INSERT INTO extrator.saeb_skills (scale, level, level_range, position, description)
+              SELECT scale, level, level_range, position, description
+              FROM jsonb_to_recordset($1::jsonb) AS item(scale text, level integer, level_range text, position integer, description text)
+              ON CONFLICT DO NOTHING
+            `, [JSON.stringify(rows)]);
+          }
           await connection.query("INSERT INTO schema_migrations (version) VALUES ($1)", [migrationVersion]);
           await connection.query("COMMIT");
         } catch (error) {

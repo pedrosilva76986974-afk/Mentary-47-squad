@@ -53,3 +53,23 @@ A trava de aplicação está em memória e não coordena servidores distintos. C
 Preservar conjuntamente o dump PostgreSQL e src/backend/uploads (manifesto, arquivos originais, classificações e revisões legadas). Para recuperação, restaurar ambos no mesmo ponto de consistência e iniciar a API para aplicar somente migrações ainda não registradas. A remoção do container sem remover o volume mantém o banco; não executar down -v para atualização comum.
 
 A retenção também exclui o snapshot de classificação do documento expirado. Análises ativas são adiadas; fontes com publicação ativa continuam protegidas. Não há uma transação única abrangendo filesystem e PostgreSQL: falhas precisam ser registradas e repetidas, preservando o manifesto até concluir a limpeza.
+
+## Migrações 008–009 e garantias atuais
+
+A migração 008 adiciona fila durável e aplicações de avaliações; a 009 acrescenta versões preservadas e configurações de dashboard por escola. Inicialização aplica somente migrações pendentes. O rollback 009 recusa apagar versões/configurações existentes. O controle de versão e bloqueio transacional entre processos descritos como pendentes nas seções históricas acima já foram implementados no PostgreSQL; o modo por arquivos continua limitado a uma instância. Veja docs/AVALIACOES-E-INTEGRACAO.md e docs/MELHORIAS-1-A-4-2026-11-12.md.
+
+## Exclusão reversível — migração 010
+
+A coluna extrator.review_documents.deleted_at oculta revisões sem apagar questões publicadas ou originais vinculados. Operações usam bloqueio por documento; exclusão exige revisões esperadas e cancela classificação ativa. Rollback 010 recusa execução enquanto houver exclusões marcadas. Retenção de fontes publicadas permanece protegida. Veja docs/REVISAO-E-MELHORIAS-2026-11-14.md.
+
+## Catálogo de habilidades da BNCC
+
+A migração `011_bncc_mec_catalog` carrega `bncc-mec.json` no PostgreSQL durante a inicialização do backend. O catálogo inclui 1.304 habilidades do Ensino Fundamental e 183 do Ensino Médio. Cada registro conserva o nome da aba e a linha de origem. A busca está em `GET /bncc?q=EF01MA01` e na revisão pedagógica.
+
+O catálogo foi gerado a partir das exportações do MEC de 23/06/2023, preservadas no [espelho das fontes](https://github.com/bncc-dev/bncc-dados/tree/main/fontes). O script confere os hashes SHA-256 antes da leitura. Educação Infantil e o complemento de Computação usam outras fontes e ficam fora deste recorte.
+
+Para reproduzir a conversão na raiz do projeto:
+
+```powershell
+python database/normalizar-bncc.py "BNCC_Ensino Fundamental.xlsx" "BNCC_Ensino_Medio.xlsx" database/bncc-mec.json
+```

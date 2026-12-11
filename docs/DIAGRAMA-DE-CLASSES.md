@@ -76,6 +76,44 @@ classDiagram
     +startClassification()
     +cancelClassification()
   }
+  class Assessment {
+    +UUID id
+    +string title
+    +date appliedAt
+    +string classId
+  }
+  class QuestionResult {
+    +string questionId
+    +number correct
+    +number incorrect
+    +number omitted
+    +number[] distractorCounts
+  }
+  class QuestionQuality {
+    <<derived analysis>>
+    +number facility
+    +number discrimination
+    +QualityFlag[] flags
+  }
+  class RecoveryPlan {
+    +UUID id
+    +string classId
+    +string title
+    +string status
+    +string model
+  }
+  class RecoveryActivity {
+    +string focus
+    +string title
+    +string objective
+    +string description
+    +string duration
+  }
+  class ApiDocumentation {
+    +OpenAPI 3.1
+    +/openapi.json
+    +/docs Swagger UI
+  }
   DocumentOrigin "1" -- "1" ReviewResult : identifica
   ReviewResult "1" *-- "0..*" ReviewQuestion : contém
   ReviewQuestion "1" *-- "0..*" Alternative
@@ -89,9 +127,32 @@ classDiagram
   QuestionBankService --> PublishedQuestion
   ExtractionService --> ReviewResult
   ClassificationService --> Pedagogy
+  Assessment "1" *-- "1..*" QuestionResult
+  QuestionResult --> PublishedQuestion : questão analisada
+  QuestionResult ..> QuestionQuality : indicadores calculados
+  RecoveryPlan "1" *-- "1..*" RecoveryActivity
+  RecoveryPlan ..> Assessment : lacunas de aprendizagem
 ```
 
 A relação entre PublicationSource e a revisão é lógica: o conteúdo publicado não é apagado em cascata por remoção administrativa da revisão. A limpeza automática protege origens com publicações ativas. Alternativas publicadas e snapshots são valores JSONB; as alternativas da revisão possuem tabela relacional própria.
+
+RF20 calcula sinais de qualidade a partir dos resultados e respostas por alternativa; `QuestionQuality` é análise derivada, não entidade persistida. RF21/RF22 geram planos de recomposição a partir das lacunas das avaliações. O plano e as atividades são persistidos e exigem revisão/aprovação docente. `ApiDocumentation` representa as rotas de documentação, não uma entidade de domínio.
+
+## Execução e documentação da API
+
+```mermaid
+flowchart LR
+  Browser[Browser local] -->|HTTP localhost| App[Container app opcional]
+  App --> API[Express API + frontend compilado]
+  API --> DB[(PostgreSQL / volume)]
+  API --> Uploads[(Volume de uploads)]
+  API -->|host.docker.internal| Ollama[Ollama fora do Docker]
+  Dev[Vite de desenvolvimento] --> API
+  Swagger[Swagger UI /docs] --> API
+  OpenAPI[/openapi.json/] --> API
+```
+
+O serviço `app` usa o perfil Docker `app`; a aplicação e o Swagger são servidos na porta local configurada. Consulte comandos e variáveis atuais no [README](../README.md).
 
 ```mermaid
 sequenceDiagram

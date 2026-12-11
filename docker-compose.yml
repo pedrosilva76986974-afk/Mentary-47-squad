@@ -6,7 +6,8 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-mentary}
       POSTGRES_USER: ${POSTGRES_USER:-mentary}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mentary_local_password}
+      # Sem senha padrão: o compose para com erro se o .env não definir uma.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no arquivo .env}
     ports:
       - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
     volumes:
@@ -17,5 +18,60 @@ services:
       timeout: 5s
       retries: 10
 
+  # API + interface em container. Só sobe com: docker compose --profile app up -d --build
+  app:
+    profiles: ["app"]
+    build: .
+    image: mentary-app
+    container_name: mentary-app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-mentary}:${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no arquivo .env}@postgres:5432/${POSTGRES_DB:-mentary}
+      DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-10}
+      MENTARY_OCR_ENGINE: tesseract
+      # O Ollama roda fora do container, no próprio computador.
+      OLLAMA_BASE_URL: ${OLLAMA_DOCKER_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3.5:2b}
+      OLLAMA_NUM_GPU: ${OLLAMA_NUM_GPU:-}
+      OLLAMA_TARGET_MS: ${OLLAMA_TARGET_MS:-15000}
+      # Nomes extras aceitos pela API além de localhost (ex.: IP do computador na rede).
+      MENTARY_ALLOWED_HOSTS: ${MENTARY_ALLOWED_HOSTS:-}
+      # true quando publicado atrás de HTTPS (Tailscale Serve ou Cloudflare Tunnel).
+      MENTARY_HTTPS: ${MENTARY_HTTPS:-false}
+      MENTARY_UPLOADS_PER_HOUR: ${MENTARY_UPLOADS_PER_HOUR:-60}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      # Igual ao banco: só este computador acessa.
+      - "127.0.0.1:${MENTARY_DOCKER_PORT:-3000}:3000"
+    volumes:
+      - mentary-uploads:/app/src/backend/uploads
+
+  # Backup automático do banco e dos uploads. Para servidor: docker compose --profile app --profile server up -d
+  backup:
+    profiles: ["server"]
+    image: postgres:17-alpine
+    container_name: mentary-backup
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-mentary}
+      POSTGRES_USER: ${POSTGRES_USER:-mentary}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no arquivo .env}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+    entrypoint: ["sh", "/deploy/backup.sh"]
+    volumes:
+      - ./deploy:/deploy:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+      # Mentary rodando direto no Windows (npm start): MENTARY_UPLOADS_DIR=./src/backend/uploads
+      - ${MENTARY_UPLOADS_DIR:-mentary-uploads}:/uploads:ro
+
 volumes:
   mentary-postgres-data:
+  mentary-uploads:
