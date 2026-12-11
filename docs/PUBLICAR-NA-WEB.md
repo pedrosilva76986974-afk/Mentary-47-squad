@@ -11,8 +11,101 @@ A saída sem criar login no app é fechar o acesso *por fora*. O app continua es
 | O que cada pessoa instala | O app Tailscale (computador ou celular) | Nada, só o navegador |
 | Precisa de domínio próprio | Não (usa `nome.seu-tailnet.ts.net`) | Sim, um domínio na Cloudflare |
 | Bom para | Você e uma equipe pequena, teste com professores | Muita gente, ou quem não pode instalar nada |
+| Custo | Grátis (dá para rodar no seu próprio PC) | Grátis até 50 pessoas, mas precisa de domínio (~R$ 40/ano) |
 
 Os dois dão HTTPS automático. **Não abra a porta 3000 no firewall nem no roteador** em nenhum dos casos.
+
+---
+
+## Jeito grátis: no seu PC com Windows + Tailscale
+
+O Mentary roda no seu computador, como já roda hoje, e o Tailscale deixa só os professores que você convidar abrirem pelo navegador, com HTTPS. Não precisa de servidor nem de domínio, e o plano pessoal do Tailscale é grátis (confira o limite de pessoas atual em tailscale.com/pricing).
+
+O único combinado: **o Mentary só fica no ar enquanto o PC estiver ligado, acordado e com o script rodando.**
+
+### Uma vez só
+
+1. **Instale o Tailscale** em tailscale.com/download (Windows), abra e entre com sua conta (Google, Microsoft ou GitHub).
+
+2. **Ligue o HTTPS no painel** (login.tailscale.com/admin/dns): ative **MagicDNS** e, mais abaixo, **HTTPS Certificates**.
+
+3. **Descubra o endereço do seu PC.** No PowerShell:
+
+   ```powershell
+   tailscale status --self --peers=false
+   ```
+
+   No painel (aba Machines) aparece o nome completo, algo como `meu-pc.tail1234.ts.net`. Se quiser um nome mais bonito, renomeie a máquina para `mentary` no painel (Machines → ⋯ → Edit machine name).
+
+4. **Ajuste o `.env`** da raiz do projeto (troque pelo seu endereço):
+
+   ```ini
+   MENTARY_ALLOWED_HOSTS=mentary.tail1234.ts.net
+   MENTARY_HTTPS=true
+   MENTARY_UPLOADS_PER_HOUR=60
+   MENTARY_UPLOADS_DIR=./src/backend/uploads
+   ```
+
+   `MENTARY_HOST` continua `127.0.0.1`: quem fala com a internet é o Tailscale, não o Mentary.
+
+5. **Publique a porta 3000 só na sua rede Tailscale** (PowerShell como administrador):
+
+   ```powershell
+   tailscale serve --bg 3000
+   ```
+
+   ```powershell
+   tailscale serve status
+   ```
+
+   Isso fica salvo e volta sozinho quando o PC reinicia. Use `serve`, **nunca** `funnel`: o funnel abre para a internet inteira.
+
+6. **Impeça o PC de dormir** enquanto estiver na tomada (Configurações → Sistema → Energia → Suspensão: Nunca), senão o site cai quando a tela apagar.
+
+### Toda vez que for deixar no ar
+
+1. Abra o **Docker Desktop** e o **Ollama**.
+2. Pare o `npm run dev` se estiver rodando (ele usa a mesma porta 3000).
+3. Na pasta do projeto, rode:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File deploy\iniciar-publicado.ps1
+   ```
+
+   O script sobe o banco e o backup, compila a interface e a API e inicia o Mentary. Deixe a janela aberta; fechar a janela tira o Mentary do ar. Quando o código não mudou, acrescente `-SemCompilar` para subir mais rápido.
+
+4. Confira no seu próprio navegador: `https://mentary.tail1234.ts.net` tem que abrir com cadeado.
+
+### Convidar os professores
+
+1. No painel do Tailscale: **Users → Invite users**, coloque o e-mail de cada um.
+2. Cada professor instala o Tailscale (computador ou celular), entra com o e-mail convidado e abre `https://mentary.tail1234.ts.net`.
+3. Quem não estiver convidado não consegue nem achar o site.
+4. Para tirar o acesso de alguém: **Users → ⋯ → Remove user** no painel.
+
+### Se algo der errado
+
+| Sintoma | O que fazer |
+|---|---|
+| "Endereço não reconhecido" | O nome em `MENTARY_ALLOWED_HOSTS` não bate com o endereço aberto. Corrija o `.env` e rode o script de novo. |
+| "Pedido recusado: ele veio de outro site" ao salvar | Mesmo caso acima: o endereço `.ts.net` precisa estar em `MENTARY_ALLOWED_HOSTS`. |
+| O site não abre para o professor | Ele está logado no Tailscale com o e-mail convidado? O seu PC está ligado e com a janela do script aberta? |
+| Erro de porta 3000 em uso | Tem um `npm run dev` ou outro Mentary aberto. Feche e rode o script de novo. |
+| Classificação não anda | O Ollama está aberto? |
+
+### Backup
+
+O script já liga o backup automático (uma cópia por dia em `backups/`, guardando 14 dias). Detalhes e como restaurar na parte 3. Rodando no Windows, a restauração dos arquivos é só descompactar o `uploads.tar.gz` dentro de `src/backend/uploads` com o Mentary parado:
+
+```powershell
+tar -xzf backups\mentary-AAAAMMDD-HHMM\uploads.tar.gz -C src\backend\uploads
+```
+
+O banco volta com a primeira linha do `deploy/restaurar-backup.sh` (o `pg_restore`), rodada no Git Bash.
+
+---
+
+As partes abaixo são para quem for usar um servidor alugado em vez do próprio PC.
 
 ---
 

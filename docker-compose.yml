@@ -69,7 +69,8 @@ services:
     volumes:
       - ./deploy:/deploy:ro
       - ${BACKUP_DIR:-./backups}:/backups
-      - mentary-uploads:/uploads:ro
+      # Mentary rodando direto no Windows (npm start): MENTARY_UPLOADS_DIR=./src/backend/uploads
+      - ${MENTARY_UPLOADS_DIR:-mentary-uploads}:/uploads:ro
 
 volumes:
   mentary-postgres-data:
