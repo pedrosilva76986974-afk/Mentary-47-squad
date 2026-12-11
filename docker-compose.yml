@@ -39,6 +39,9 @@ services:
       OLLAMA_TARGET_MS: ${OLLAMA_TARGET_MS:-15000}
       # Nomes extras aceitos pela API além de localhost (ex.: IP do computador na rede).
       MENTARY_ALLOWED_HOSTS: ${MENTARY_ALLOWED_HOSTS:-}
+      # true quando publicado atrás de HTTPS (Tailscale Serve ou Cloudflare Tunnel).
+      MENTARY_HTTPS: ${MENTARY_HTTPS:-false}
+      MENTARY_UPLOADS_PER_HOUR: ${MENTARY_UPLOADS_PER_HOUR:-60}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
@@ -46,6 +49,27 @@ services:
       - "127.0.0.1:${MENTARY_DOCKER_PORT:-3000}:3000"
     volumes:
       - mentary-uploads:/app/src/backend/uploads
+
+  # Backup automático do banco e dos uploads. Para servidor: docker compose --profile app --profile server up -d
+  backup:
+    profiles: ["server"]
+    image: postgres:17-alpine
+    container_name: mentary-backup
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-mentary}
+      POSTGRES_USER: ${POSTGRES_USER:-mentary}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no arquivo .env}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+    entrypoint: ["sh", "/deploy/backup.sh"]
+    volumes:
+      - ./deploy:/deploy:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+      - mentary-uploads:/uploads:ro
 
 volumes:
   mentary-postgres-data:

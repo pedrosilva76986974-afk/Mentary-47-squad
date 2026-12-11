@@ -282,6 +282,7 @@ docker compose --profile app up -d --build
 - O Ollama continua rodando fora do container; o `app` acessa por `host.docker.internal:11434`. Para outro endereço, defina `OLLAMA_DOCKER_URL`.
 - Os arquivos enviados ficam no volume `mentary-uploads`. Para parar só a aplicação: `docker compose --profile app stop app`.
 - Mudar o `docker-compose.yml` pode recriar o container do banco; os dados ficam no volume, e a API reconecta sozinha.
+- **Publicar na web:** nunca abra a porta direto, porque não há login. Siga [docs/PUBLICAR-NA-WEB.md](docs/PUBLICAR-NA-WEB.md) (Tailscale ou Cloudflare Access, HTTPS, limite de envios e backup automático com `--profile server`).
 
 ## Verificações automáticas e documentação
 
