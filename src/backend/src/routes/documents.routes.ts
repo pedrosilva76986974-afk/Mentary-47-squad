@@ -15,6 +15,7 @@ import {
   uploadAndExtract,
 } from "../controllers/documents.controller.js";
 import { limitConcurrentUploads } from "../middlewares/upload-concurrency.middleware.js";
+import { limitUploadRate } from "../middlewares/upload-rate.middleware.js";
 import { DocumentValidationError } from "../services/document-validation.service.js";
 import {
   startClassification,
@@ -75,7 +76,7 @@ router.post("/:documentId/restore", async (req, res, next) => {
     next(error);
   }
 });
-router.post("/", limitConcurrentUploads, upload.single("document"), uploadAndExtract);
+router.post("/", limitConcurrentUploads, limitUploadRate, upload.single("document"), uploadAndExtract);
 router.get("/:documentId/review", getDocumentReview);
 router.get("/:documentId/structure", (req, res) => {
   res.set("Cache-Control", "no-store").json(getQuestionStructure(String(req.params.documentId)));

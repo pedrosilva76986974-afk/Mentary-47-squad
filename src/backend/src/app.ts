@@ -45,6 +45,8 @@ app.use((_req, res, next) => {
     "Referrer-Policy": "same-origin",
     "Content-Security-Policy": contentSecurityPolicy,
   });
+  // Publicado atrás de HTTPS (Tailscale Serve ou Cloudflare Tunnel): o navegador passa a recusar HTTP.
+  if (process.env.MENTARY_HTTPS === "true") res.set("Strict-Transport-Security", "max-age=31536000");
   next();
 });
 app.use("/assessments", express.json({ limit: "2mb" }), assessmentsRouter);
