@@ -28,9 +28,19 @@ function rosterName(index: number): string {
   return `${rosterFirstNames[index % rosterFirstNames.length]} ${surnames[Math.floor(index / rosterFirstNames.length)]}`;
 }
 
+type VisualReference = { page?: number; region?: { x: number; y: number; width: number; height: number }; association?: string; extractionWarning?: string };
+
+function illustrationsOf(documentId: string, references: unknown) {
+  const figures = (Array.isArray(references) ? (references as VisualReference[]) : []).flatMap(({ page, region, association, extractionWarning }) =>
+    region && typeof page === "number" && association !== "unconfirmed" && !extractionWarning ? [{ documentId, page, region: { ...region } }] : [],
+  );
+  return figures.length ? { illustrations: figures.slice(0, 20) } : {};
+}
+
 async function classifiedQuestions(grade: string) {
   const { rows } = await getDatabasePool().query(
-    `SELECT q.id, q.prompt, q.alternatives, q.answer_key AS "answerKey", s.pedagogy
+    `SELECT q.id, q.prompt, q.alternatives, q.answer_key AS "answerKey", s.pedagogy,
+            s.document_id AS "documentId", s.visual_references AS "visualReferences"
        FROM banco.questions q
        JOIN LATERAL (
          SELECT z.* FROM banco.question_sources z
@@ -59,6 +69,8 @@ async function classifiedQuestions(grade: string) {
     answerKey: String(row.answerKey),
     bnccSkills: (row.pedagogy as { bnccSkills: string[] }).bnccSkills,
     descriptor: String((row.pedagogy as { descriptor: string }).descriptor),
+    // Mesma regra da tela: só figuras com região confirmada. Sem isso a prática mostra "cita uma tabela que não aparece aqui".
+    ...illustrationsOf(String(row.documentId), row.visualReferences),
   }));
 }
 
