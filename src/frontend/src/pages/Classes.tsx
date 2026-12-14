@@ -1,13 +1,16 @@
 import { useMemo, useState } from "react";
-import { Alert, BarList, EmptyState, PageHeader, Panel, Skeleton, StatCard, percent, performanceTone } from "../components/ui.js";
+import { Alert, BarList, EmptyState, Panel, Skeleton, StatCard, percent, performanceTone } from "../components/ui.js";
 import { aggregate, classKey, formatDate, mergeGroups, useAssessmentData, type Application } from "../lib/assessments.js";
 import { Link } from "../lib/router.js";
+import { useRegistryNames } from "../lib/registry.js";
+import { plural } from "../utils/plural.js";
 
 type ClassGroup = { key: string; schoolId: string; classId: string; applications: Application[] };
 
 export function Classes() {
   const { applications, details, error, truncated, retry } = useAssessmentData(true);
   const [selected, setSelected] = useState("");
+  const names = useRegistryNames();
 
   const classes = useMemo<ClassGroup[]>(() => {
     const map = new Map<string, ClassGroup>();
@@ -28,15 +31,7 @@ export function Classes() {
   const students = useMemo(() => mergeGroups(currentDetails.flatMap((detail) => detail.results.students)).sort((a, b) => a.percentage - b.percentage), [currentDetails]);
 
   return (
-    <div className="page">
-      <PageHeader
-        eyebrow="Gestão pedagógica"
-        title="Turmas e estudantes"
-        description="Turmas e estudantes identificados nas aplicações importadas. Os identificadores são pseudonimizados pelo sistema de origem."
-      />
-      <Alert tone="info" title="Cadastro de turmas e estudantes">
-        A API atual não possui cadastro de turmas ou estudantes. Eles são recebidos junto com cada aplicação importada em <Link to="/avaliacoes">Avaliações</Link>.
-      </Alert>
+    <>
       {error && (
         <Alert tone="danger" title="Não foi possível carregar as turmas">
           {error} <button type="button" className="link" onClick={retry}>Tentar novamente</button>
@@ -63,8 +58,8 @@ export function Classes() {
                   <li key={item.key} role="option" aria-selected={active}>
                     <button type="button" className={`select-list__item${active ? " is-active" : ""}`} onClick={() => setSelected(item.key)}>
                       <span>
-                        <strong>Turma {item.classId}</strong>
-                        <small>Escola {item.schoolId} · {item.applications.length} aplicação(ões)</small>
+                        <strong>{names.class(item.classId)}</strong>
+                        <small>{names.school(item.schoolId)} · {plural(item.applications.length, "aplicação", "aplicações")}</small>
                       </span>
                       <span className={`pill pill--${performanceTone(summary.percentage)}`}>{percent(summary.percentage)}</span>
                     </button>
@@ -108,6 +103,6 @@ export function Classes() {
           )}
         </div>
       )}
-    </div>
+    </>
   );
 }

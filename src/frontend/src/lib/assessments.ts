@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { errorText, getJson } from "./api.js";
 
 export type Counts = { correct: number; incorrect: number; omitted: number; total: number; percentage: number; averageDurationMs: number | null };
-export type Group = Counts & { id: string; prompt?: string; distribution?: Record<string, number> };
+export type Group = Counts & { id: string; prompt?: string; distribution?: Record<string, number>; answerKey?: string; discrimination?: number | null };
 export type Application = { id: string; title: string; externalId: string; schoolId: string; classId: string; appliedAt: string; summary: Counts };
 export type ApplicationDetail = Omit<Application, "summary"> & {
   results: { summary: Counts; students: Group[]; questions: Group[]; skills: Group[]; descriptors: Group[] };

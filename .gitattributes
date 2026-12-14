@@ -1,0 +1,2 @@
+# Scripts de shell rodam dentro de containers Linux: precisam de fim de linha LF.
+*.sh text eol=lf

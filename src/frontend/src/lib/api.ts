@@ -6,7 +6,7 @@ import { readApiResponse } from "../utils/api-response.js";
  */
 export const API_URL = (import.meta.env.VITE_API_URL ?? "").replace(/\/+$/, "");
 
-const apiPrefixes = ["/documents", "/questions", "/assessments", "/health"];
+const apiPrefixes = ["/documents", "/questions", "/assessments", "/recovery-plans", "/schools", "/saeb", "/bncc", "/health"];
 
 /** Prefixes relative API calls with VITE_API_URL so every existing fetch honors the setting. */
 export function installApiBaseUrl(): void {

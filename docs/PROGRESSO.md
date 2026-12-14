@@ -281,3 +281,36 @@ Primeira entrega de avaliações: importação JSON e API, snapshots e resultado
 Validação local: 143 testes gerais, 141 aprovados, zero falhas, duas integrações opcionais separadas. PostgreSQL: quatro testes aprovados, incluindo três cenários adicionais. Lint/build dos dois projetos aprovados. Inventário: 55 arquivos de produção, 36 arquivos de teste/apoio, sem candidatos sem referência.
 
 Ensaio de navegador em banco temporário isolado: recuperação após recarga, salvamento/limpeza do rascunho, dashboard com 2 acertos/1 erro/3 omissões (33,33%), comparação, largura de 390 px sem transbordamento da página e reimportação idempotente pelo seletor de arquivos. Console sem erros capturados. Não houve teste com professores: protocolo preparado em PROTOCOLO-HOMOLOGACAO.md, execução humana pendente em #43.
+
+## 12/11/2026 — Foco no dashboard, sem novas alterações de CI
+
+Visão geral redesenhada com indicadores, distribuição circular de respostas, barras por BNCC/descritor, referência ajustável de atenção e consulta às questões que originam cada grupo. Visões separadas de estudantes, questões, habilidades e descritores; busca de estudante, filtro abaixo da referência e exportação CSV. Comparação mostra diferença em pontos percentuais e tabelas de habilidades/descritores.
+
+Demonstração exclusivamente em memória com duas aplicações fictícias, seis estudantes e seis questões. Primeira aplicação: 25 acertos, 8 erros, 3 omissões, 69,44%; segunda: 28 acertos, 6 erros, 2 omissões, 77,78%. Diferença exibida: +8,34 p.p. Nenhum exemplo enviado à API. Retorno aos dados reais confirmou estado vazio sem misturar exemplos.
+
+Três testes locais novos cobrem limites de atenção, reconciliação dos exemplos, questões relacionadas, CSV com tempo ausente e proteção de fórmulas. Ensaio no navegador verificou mapa, referência de 60%/80%, busca, comparação, download CSV, console sem erros e formato de celular de 390 px sem transbordamento. Build/typecheck/lint aprovados. Capturas em tmp/ux-20261112/dashboard-visao-geral-final.png e dashboard-mobile-final.png. Alterações desta continuação permanecem locais; nenhum novo trabalho de CI foi iniciado.
+
+## 12/11/2026 — Reteste de uso com modelo real
+
+Relatório em RETESTE-USO-E-IA-2026-11-12.md e resultados reproduzíveis em benchmarks/validacao-classificacao-2026-11-12.json. Encontrada e corrigida falha real de preenchimento: a ordem de propriedades alterada pelo JSONB fazia uma classificação nova parecer desatualizada. Hash canônico e regressão PostgreSQL confirmam leitura/cache sem falso stale. Preservação de série explícita, revisão limitada de descritores, avisos e cache versão 7 incluídos.
+
+Modelo configurado qwen3.5:2b mantido. Amostra real de 12 questões sintéticas: 11 atenderam todos os critérios automáticos; 12 áreas corretas; um caso de Física retornou Ciências, com aviso e necessidade de revisão humana. Série explícita preservada, BNCC não gerada e originais inalterados. Mediana de 2.572 ms e máximo de 3.788 ms na rodada. Não são métricas de acurácia geral; dificuldade não homologada.
+
+Navegador: revisão multidisciplinar 3/3 preenchida, tema/BNCC humanos preservados, aprovação inválida bloqueada, publicação/filtros/exportação conferidos, seleção retirada em outra sessão bloqueada, cancelamento/retentativa e recuperação de rascunho confirmados. Dashboard com duas aplicações fictícias e métricas conferidas; largura de 390 px sem transbordamento. Geral: 150 testes, 148 aprovados, zero falhas e duas integrações opcionais separadas; PostgreSQL quatro aprovados e OCR quatro aprovados. Dados de ensaio isolados; bancos temporários removidos. Sem novo trabalho de CI.
+
+## 12/11/2026 — Melhorias 1 a 4
+
+Implementados cadastro/edição manual de avaliações com versões, alertas persistidos por escola, histórico da turma, checklist da revisão e conciliação de conflitos. IA recebeu restrição do refinamento de Ciências, proteção do mapeamento e cache v8; a amostra real permaneceu 11/12, com divergência explícita em Lei de Ohm. Lint/build aprovados; 153 testes gerais aprovados (2 opcionais separados), 5 testes PostgreSQL reais aprovados e ensaio de interface em banco temporário. Detalhes e limites: [relatório](MELHORIAS-1-A-4-2026-11-12.md).
+## 13/11/2026 — Visual das pendências
+
+Painel redesenhado com resumo de questões pendentes e sem pendências de campos, progresso, filtros por categoria com contadores e cartões com trecho do enunciado. Questão atual e rascunhos têm indicadores textuais. Categorias sem ocorrências mostram estado vazio e ação Ver todas. Mantidas as regras de pendências e a conciliação existente.
+
+Lint e build frontend aprovados. Prévia com dados fictícios conferida no navegador: filtro Gabarito, próxima pendência, categoria vazia, retorno a Todas e modo celular. Painel móvel com 359 px úteis e scrollWidth 359; sem estouro horizontal. Foco visível definido e controles nativos com nomes acessíveis. Captura: tmp/pendencias-novo-visual.png. A prévia temporária foi removida após a verificação.
+
+## 14/11/2026 — Sincronização, transições e exclusão de extrações
+
+Reproduzida falha do banco aberto em outra aba após aprovação. Implementados avisos entre abas, recarga ao recuperar foco, cache desabilitado e botão Atualizar banco. Transições leves de telas/cartões/diálogo com suporte a movimento reduzido. Exclusão reversível de extrações com comparação de versões, cancelamento da IA, desfazer e preservação de questões publicadas; migração 010. Corrigido bloqueio aninhado no modo por arquivos, detectado pela nova regressão. Validação: 155 testes gerais aprovados (2 integrações opcionais separadas), 6 testes PostgreSQL aprovados, lint/build aprovados e ensaio em duas abas. Pendências atuais e limites em REVISAO-E-MELHORIAS-2026-11-14.md.
+
+## 16/11/2026 — Rodada de correções e novas funções
+
+Implementados histórico/lixeira persistente com busca/paginação/restauração, montagem de avaliação a partir da seleção revalidada do banco, validação de snapshots e rótulos legados, lista do banco preservada durante atualização, proteção de revisão não salva e mensagens de inicialização. Lista: TAREFAS-2026-11-16.md (23 itens concluídos; integração PostgreSQL pendente por serviço/Docker desligados). Suíte geral final: 160 aprovados, nenhuma falha, 2 integrações opcionais omitidas. Lint/build aprovados. Nenhum servidor do projeto foi iniciado.

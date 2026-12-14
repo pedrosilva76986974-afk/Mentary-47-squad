@@ -5,16 +5,30 @@ import { app } from "../src/app.js";
 import { validateAssessment, processAssessment } from "../src/services/assessment.service.js";
 import { assessmentFixture } from "./fixtures/assessment.js";
 
-test("assessment correction includes missing answers in every denominator and does not invent response times", () => {
+test("assessment correction counts blanks of present students, leaves absent students out and does not invent response times", () => {
   const results = processAssessment(validateAssessment(assessmentFixture));
-  assert.deepEqual(results.summary, { correct: 2, incorrect: 1, omitted: 3, total: 6, percentage: 33.33, timedResponses: 3, totalDurationMs: 4000, averageDurationMs: 1333 });
+  assert.deepEqual(results.summary, { correct: 2, incorrect: 1, omitted: 1, total: 4, percentage: 50, timedResponses: 3, totalDurationMs: 4000, averageDurationMs: 1333 });
+  assert.equal(results.absentStudents, 1);
   assert.equal(results.students[0]!.percentage, 100);
-  assert.equal(results.students[2]!.omitted, 2);
+  assert.equal(results.students[1]!.omitted, 1);
+  assert.equal(results.students[1]!.absent, undefined);
+  assert.equal(results.students[2]!.absent, true);
+  assert.equal(results.students[2]!.total, 0);
   assert.equal(results.students[2]!.averageDurationMs, null);
   assert.deepEqual(results.questions[0]!.distribution, { A: 1, B: 1 });
-  assert.equal(results.skills[0]!.total, 6);
-  assert.equal(results.skills[1]!.total, 3);
-  assert.equal(results.descriptors[1]!.omitted, 2);
+  assert.equal(results.skills[0]!.total, 4);
+  assert.equal(results.skills[1]!.total, 2);
+  assert.equal(results.descriptors[1]!.omitted, 1);
+});
+
+test("an application where nobody answered reports no critical skills", () => {
+  const input = structuredClone(assessmentFixture);
+  for (const student of input.students) student.answers = {};
+  const results = processAssessment(validateAssessment(input));
+  assert.equal(results.absentStudents, 3);
+  assert.equal(results.summary.total, 0);
+  assert.deepEqual(results.skills, []);
+  assert.deepEqual(results.descriptors, []);
 });
 
 test("assessment input rejects duplicate identities, foreign answers, bad keys, invalid times and impossible dates", () => {

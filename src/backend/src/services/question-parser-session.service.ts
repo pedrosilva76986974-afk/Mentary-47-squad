@@ -25,6 +25,10 @@ class QuestionParsingSession {
   private active: QuestionDraft | undefined;
   private insideSupplementaryList = false;
   private insideAdministrativeInstructions = false;
+  /** Acabaram as orientações e nenhuma questão começou ainda. */
+  private afterInstructions = false;
+  /** A questão ativa é a 1 deduzida (o OCR perdeu o "1."); descartada se o "1" real aparecer. */
+  private inferredFirst = false;
 
   addLine(line: string, page: number): void {
     if (/\bleia\s+atentamente\s+as\s+instru(?:ções|coes)\b/i.test(line)) {
@@ -45,6 +49,7 @@ class QuestionParsingSession {
 
     const classifiedLine = classifyQuestionLine(line);
     if (classifiedLine.kind === "explicit-label") {
+      this.dropInferredFirst(classifiedLine.number);
       this.finishActive();
       this.insideAdministrativeInstructions = false;
       this.insideSupplementaryList = false;
@@ -61,11 +66,19 @@ class QuestionParsingSession {
     }
 
     if (this.insideSupplementaryList) {
+      // Orientações da prova antes da primeira questão: a lista termina na linha em branco.
+      // Sem isso, uma prova sem "Questão N" tinha todas as questões engolidas pela lista.
+      if (!this.active && !line.trim()) {
+        this.insideSupplementaryList = false;
+        this.afterInstructions = this.questions.length === 0;
+        return;
+      }
       if (this.active) appendQuestionLine(this.active, line, page);
       return;
     }
 
     if (classifiedLine.kind === "standalone-number") {
+      this.dropInferredFirst(classifiedLine.number);
       const previousNumber = this.active?.number ?? this.questions.at(-1)?.number;
       const candidateNumber = normalizeSequentialNumber(classifiedLine.number, previousNumber);
       // Ignore a numbered code/prose fragment unless it advances the question sequence.
@@ -83,6 +96,7 @@ class QuestionParsingSession {
 
     if (classifiedLine.kind === "numbered-prompt") {
       // A label must be followed by a word, not an equation fragment such as "2) 22x...".
+      if (classifiedLine.startsWithWords) this.dropInferredFirst(classifiedLine.number);
       if (!classifiedLine.startsWithWords) {
         if (this.active) appendQuestionLine(this.active, line, page);
         return;
@@ -110,6 +124,15 @@ class QuestionParsingSession {
       return;
     }
 
+    if (!this.active && this.afterInstructions && line.trim() && questionIntent.test(line)) {
+      // O OCR às vezes perde o "1." da primeira questão. O primeiro parágrafo com cara de enunciado
+      // logo depois das orientações vira a questão 1; se a próxima for a 2, a sequência confirma.
+      this.afterInstructions = false;
+      this.active = createQuestionDraft(1, line.trim(), page, false);
+      this.inferredFirst = true;
+      return;
+    }
+
     if (this.active) appendQuestionLine(this.active, line, page);
   }
 
@@ -118,7 +141,19 @@ class QuestionParsingSession {
     return mergeQuestionFragments(this.questions);
   }
 
+  closeSection(): void {
+    this.finishActive();
+    this.insideSupplementaryList = false;
+    this.insideAdministrativeInstructions = false;
+  }
+
+  private dropInferredFirst(number: number): void {
+    if (this.inferredFirst && number === 1) this.active = undefined;
+  }
+
   private finishActive(): void {
+    this.afterInstructions = false;
+    this.inferredFirst = false;
     if (!this.active) return;
     const question = finalizeQuestionDraft(this.active);
     if (question) this.questions.push(question);

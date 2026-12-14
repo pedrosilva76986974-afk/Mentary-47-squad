@@ -9,3 +9,6 @@ coverage/
 *.log
 src/backend/uploads/
 src/backend/public/
+
+# Backups do banco (deploy/backup.sh)
+/backups/

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clearSavedDraft, createQuestionDraft, serializeReviewDraft, parseReviewDraft, recoverableDrafts } from "../../frontend/src/utils/review-draft.js";
+import { clearSavedDraft, createQuestionDraft, serializeReviewDraft, parseReviewDraft, rebaseDraftAfterStructure, recoverableDrafts } from "../../frontend/src/utils/review-draft.js";
 import type { Question } from "../../frontend/src/types/review.js";
 
 const question: Question = {
@@ -33,6 +33,28 @@ test("a delayed save response keeps edits made after the request and other quest
   const drafts = { q1: edited, q2: other };
   assert.deepEqual(clearSavedDraft(drafts, "q1", sent), drafts);
   assert.equal(drafts.q1.prompt, "Edição durante o salvamento");
+});
+
+test("a progressive repair updates untouched draft fields while preserving manual edits", () => {
+  const previous = { ...question, revision: "local" };
+  const updated = {
+    ...previous,
+    revision: "structured",
+    prompt: "Enunciado organizado",
+    alternatives: [{ label: "A", text: "Uma alternativa" }, { label: "B", text: "Outra alternativa" }],
+    answerKey: "B",
+  };
+  const draft = { ...createQuestionDraft(previous), prompt: "Edição manual" };
+  const rebased = rebaseDraftAfterStructure(draft, previous, updated);
+  assert.equal(rebased.prompt, draft.prompt);
+  assert.deepEqual(rebased.alternatives, updated.alternatives);
+  assert.equal(rebased.answerKey, "B");
+  assert.equal(rebased.expectedRevision, "structured");
+
+  const editedChoices = { ...draft, alternatives: [{ label: "A", text: "Alternativa editada" }], answerKey: "A" };
+  const preservedChoices = rebaseDraftAfterStructure(editedChoices, previous, updated);
+  assert.deepEqual(preservedChoices.alternatives, editedChoices.alternatives);
+  assert.equal(preservedChoices.answerKey, "A");
 });
 
 test("review drafts preserve unknown pages and use original text for incomplete questions", () => {

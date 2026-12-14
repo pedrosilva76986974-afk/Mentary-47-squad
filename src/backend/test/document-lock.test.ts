@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { withDocumentLock } from "../src/services/document-lock.service.js";
 
+test("nested operations on the same file document reuse their lock without blocking", {timeout:2000}, async()=>{
+  assert.equal(await withDocumentLock("nested",()=>withDocumentLock("nested",async()=>"done")),"done");
+});
+
 test("document writes wait for the previous operation without blocking a different document", async () => {
   let release!: () => void;
   const events: string[] = [];

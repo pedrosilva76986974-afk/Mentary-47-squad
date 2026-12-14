@@ -31,3 +31,18 @@ test("source crop validation rejects unknown pages, non-finite coordinates and o
   }
   assert.equal(applySourceCrop(original, 1, 2, crop).visualReferences?.[0]?.page, 1);
 });
+
+test("correcting one crop preserves other confirmed illustrations on the same page", () => {
+  const second = { page: 1, kind: "image", association: "automatic", region: { ...crop, y: .6 } } as const;
+  const original: QuestionSource = {
+    pageStart: 1, pageEnd: 1,
+    visualReferences: [
+      { page: 1, kind: "image", association: "automatic", region: crop },
+      second,
+      { page: 1, kind: "image", association: "unconfirmed", region: crop },
+    ],
+  };
+  const updated = applySourceCrop(original, 1, 1, { ...crop, x: .2 });
+  assert.deepEqual(updated.visualReferences?.map(reference => reference.association), ["manual", "automatic"]);
+  assert.deepEqual(updated.visualReferences?.[1], second);
+});
